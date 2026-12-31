@@ -368,7 +368,8 @@ Who put a skill here, and which others came with it, as the installers wrote it 
     "installer": "dotagents", "name": "owner/repo", "address": "https://github.com/owner/repo", "repo": null, "scope": null,
     "records": ["/Users/me/.agents/agents.toml", "/Users/me/.agents/agents.lock"], "takes": { "inside": null, "but": ["old-pdf"] }, "folder": null,
     "at": { "pin": "main", "commit": "3f2c9e1…", "version": null },
-    "skills": [{ "name": "pdf", "inside": "skills/pdf", "at": { "pin": "main", "commit": "3f2c9e1…", "version": null }, "installed": true, "folders": ["/Users/me/.agents/skills/pdf"] }]
+    "skills": [{ "name": "pdf", "inside": "skills/pdf", "at": { "pin": "main", "commit": "3f2c9e1…", "version": null }, "installed": true, "folders": ["/Users/me/.agents/skills/pdf"] }],
+    "id": "source-3f2c9e1a:owner/repo"
   }],
   "by_hand": [{ "name": "notes", "folder": "/Users/me/.agents/skills/notes" }],
   "not_known": [],
@@ -381,6 +382,8 @@ Who put a skill here, and which others came with it, as the installers wrote it 
 - **`installer`** is `dotagents`, `npx-skills`, `claude-plugin`, `codex-plugin`, `claude-code` or `skill-studio`. The last one is for the skills that `add` got from a git repo: `records` is the wants file, also for a repo. `claude-code` is for the skills that Claude Code brings itself and keeps in `synced` below its own skills: `records` is empty, and nothing but Claude Code renews them. **`records`** are the files that say so: an installer's own files, to be changed by it alone.
 - **`name`** is the source as the record spells it, without an `@` in front of a short name, `tools@shop` for a plugin. **`address`** is what git or a person can open, or the folder on this Mac, and null
   when the record gives none, or when the list of a plugin's marketplace cannot be read. Nothing in the answer holds a password, a query or a fragment of an address, or a user other than the one ssh needs, as in `reader@host:repo.git`. A user with a `%` in it is dropped too.
+- **`id`** means this entry and no other, for `show`, `update`, `remove` and `list --source`, with `--here` when `repo` is not null. Its name or its address can fit a second one too: of another installer, of another folder in the repo, or on another host. It stays the same while the installer, the folder of the records and the address do.
+- An `address` that is null for a repo with a short name says that the host is not known: an old record of dotagents may not have it, and what short names mean may have changed since. Nothing is looked up for it.
 - **`repo`** is the folder whose record it is, or null for the whole Mac. For a plugin it is the repo it was installed for; one
   that was installed for another repo is not in the answer. **`scope`** is then `project`, for all who work in the repo, or `local`, for one person; a plugin installed in both
   is two entries, each with its own version and folder. For the whole Mac it is `user`, and for the other installers null.

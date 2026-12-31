@@ -6,7 +6,7 @@ struct SourcesColumn: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        @Bindable var sources = browser.sources
+        let sources = browser.sources
         VStack(spacing: 0) {
             HStack {
                 Text(said).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -21,7 +21,7 @@ struct SourcesColumn: View {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 6)
             }
-            List(sources.all, selection: $sources.chosen) { source in
+            List(sources.all, selection: Binding { sources.source?.id } set: { sources.chosen = $0 }) { source in
                 SourceRow(source: source, newer: sources.newer(of: source).count, library: browser.library)
                     .listRowSeparator(.hidden)
             }
@@ -38,7 +38,6 @@ struct SourcesColumn: View {
         .background(Color("Page"))
         .navigationTitle("Sources")
         .navigationSubtitle(sources.all.isEmpty ? "" : "\(sources.all.count) \(sources.all.count == 1 ? "source" : "sources")")
-        .task(id: browser.library.moment) { await browser.sources.read() }
     }
 
     private var said: String {
@@ -93,7 +92,7 @@ struct SourcePage: View {
                     if source.isOurs {
                         HStack(spacing: 8) {
                             Button("Update…") { library.plan(.update, for: source) }.disabled(source.address == nil)
-                            Button("Remove…") { library.plan(.remove, for: source) }.disabled(source.here.isEmpty || !sources.isClear(source))
+                            Button("Remove…") { library.plan(.remove, for: source) }
                             if let progress = library.progress(at: place) {
                                 ProgressView().controlSize(.small)
                                 Text(progress == .working ? "Still working" : "Waiting").font(.callout).foregroundStyle(.secondary)
@@ -136,7 +135,9 @@ struct SourcePage: View {
     @ViewBuilder private func skills(_ states: [Newer.One]) -> some View {
         if source.skills == nil {
             Text("It is not known which skills it has.").foregroundStyle(.secondary)
-        } else if !source.here.isEmpty {
+        } else if source.here.isEmpty {
+            Text("None of its skills is on this Mac.").foregroundStyle(.secondary)
+        } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(source.here, id: \.self) { held in
                     let one = states.first { $0.name == held.name }

@@ -48,10 +48,10 @@ pub enum Power { Auto, Off }
 pub struct Plugin { state: Option<Power>, can: Vec<Power>, by: Option<str>, why: Option<str>, commands: Option<Vec<Command>> }
 
 /// One source in the records of one installer. `repo` is the folder whose record it is, `None` for the whole Mac. `takes` is `None` when only the named skills are asked
-/// for. `scope`, `folder` and `plugin` are a plugin's: whom it was installed for, where its files lie, and how it stands. `skills` is `None` when it is not known which it has. docs/json.md says it
+/// for. `id` means this source alone, see `mark`. `scope`, `folder` and `plugin` are a plugin's: whom it was installed for, where its files lie, and how it stands. `skills` is `None` when it is not known which it has. docs/json.md says it
 /// field by field.
 @derive(Eq, Show, std.Json)
-pub struct Source { installer: Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, records: Vec<str>, takes: Option<Takes>, folder: Option<str>, at: At, plugin: Option<Plugin>, skills: Option<Vec<Skill>>, @std.Json(omit_empty) reported_source: Option<bool> = .None }
+pub struct Source { installer: Installer, name: str, address: Option<str>, repo: Option<str>, scope: Option<str>, records: Vec<str>, takes: Option<Takes>, folder: Option<str>, at: At, plugin: Option<Plugin>, skills: Option<Vec<Skill>>, @std.Json(omit_empty) reported_source: Option<bool> = .None, id: str = "" }
 
 /// A skill that no record names.
 @derive(Eq, Show, std.Json)
@@ -87,6 +87,8 @@ fn there(path: str) -> bool needs { disk.Read } {
 /// its server needs, and stays. One with a `%` in it does not: `me%3Asecret` is a user and a password. A word that is no address
 /// stays as it is, and so does a `file://` one: it has none of these, and `#` may be in a folder's name.
 fn no_login(address: str) -> str {
+    let n = marked(address)
+    if n > 0 { return "${address[0..n].clone()}${no_login(address[n..address.len()].clone())}" }
     let word = std.text.strip_prefix(address, "git:") ?? address.clone()
     let (scheme, full) = cut(word, "://")
     if scheme == "file" { return address.clone() }
@@ -142,8 +144,22 @@ pub fn key_of(source: str) -> str {
     if std.text.lower(s).starts_with("github.com/") { std.text.lower(s) } else { s }
 }
 
-/// Whether a person who types `word` means source `s`: by its name or address in any spelling, or a plugin by its name without the marketplace.
+/// How long the mark at the start of `word` is that makes it the ID of one source, or 0 when it has none.
+fn marked(word: str) -> u64 { if word.len() > MARK.len() + 9 && word.starts_with(MARK) && word.byte(MARK.len() + 8) == ':' && std.bytes.of_str(word[MARK.len()..MARK.len() + 8]).all({ b => (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') }) { MARK.len() + 9 } else { 0 } }
+const MARK: str = "source-"
+
+/// Whether `word` is the ID of a source.
+pub fn is_id(word: str) -> bool { marked(word) > 0 }
+
+/// What tells `s` from every other source: the installer, the record it stands in, for whom, and where it is, also that this is not known. Two installers can have one source, and so can two records of one repo. The name behind it is for the person.
+fn id_of(s: Source) -> str {
+    let of: Vec<str> = ["${s.installer}", std.text.join(s.records.map { p => std.path.parent(p) ?? "" }, " "), s.repo.clone() ?? "", s.scope.clone() ?? "", if s.address is .Some(a) { "at ${key_of(a)}" } else { "called ${key_of(s.name)}" }]
+    "${MARK}${std.enc.hex_str(disk.file_hash(std.text.join(of, "\n")))[0..8]}:${s.name}"
+}
+
+/// Whether a person who types `word` means source `s`: by its ID, its name or address in any spelling, or a plugin by its name without the marketplace.
 pub fn Source.is_called(s: Source, word: str) -> bool {
+    if is_id(word) { return s.id == word }
     let key = key_of(no_at(word))
     // A short name is a repo on GitHub, or one on the host that an installer's record means by it, which may not be known. A whole address says which, and then the name has no say.
     let is_other = is_short(no_at(s.name)) && !is_short(no_at(word))
@@ -266,7 +282,8 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
     for row in rows {
         let key = key_of(row.address ?? row.from)
         let mark: Option<bool> = if reported(row.from) || (row.address is .Some(a) && reported(a)) { .Some(true) } else { .None }
-        let at = mine.find_index { s => s.reported_source == mark && key_of(s.address ?? s.name) == key } ?? mine.len()
+        // One whose address is not known is not taken for the one that has its name.
+        let at = mine.find_index { s => s.reported_source == mark && (s.address is .None) == (row.address is .None) && key_of(s.address ?? s.name) == key } ?? mine.len()
         if at == mine.len() {
             mine.push(Source { reported_source: mark, installer: r.installer, name: row.from.clone(), address: row.address.clone(), repo: r.repo.clone(), scope: .None, records: r.files.clone(), takes: .None, folder: .None, at: row.at.clone(), plugin: .None, skills: .None })
             has.push([])
@@ -388,6 +405,7 @@ fn Origins.make_public(mut out: Origins) {
         out.sources[i].address = if out.sources[i].address is .Some(a) { .Some(public(a)) } else { .None }
         out.sources[i].skills = if out.sources[i].skills is .Some(all) { .Some(all.map { k => Skill { name: public(k.name), before: if k.before is .Some(b) { .Some(public(b)) } else { .None }, ..k.clone() } }) } else { .None }
     }
+    for i in 0..out.sources.len() { out.sources[i].id = id_of(out.sources[i]) }
     for i in 0..out.unread.len() { out.unread[i].why = public(out.unread[i].why) }
 }
 

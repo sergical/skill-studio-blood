@@ -132,9 +132,11 @@ def check(base):
             press("Read fresh from acme/pack"); wait("Use fresh."); press("Trust and Add"); same("add", "acme/pack", "fresh", "--trust"); undone("a skill found on skills.sh"); assert len(Store.asked) == 1 and "q=fresh%20paint" in Store.asked[0], Store.asked
             # All that a source brought, together.
             write(base / "pack/skills/plain/SKILL.md", text_of("plain", "Newest.\n")); git(base / "pack", "commit", "-qam", "z")
-            use("shelf", "Sources"); wait("Every folder"); press("Look Now"); wait("Sources, 1 newer")
-            press("Update…", "Update acme/pack?"); wait("+ Newest."); press("Update"); same("update", address); wait("Nothing newer"); undone("an update of a source"); wait("Sources, 1 newer")
-            press("Remove…", "Remove acme/pack?"); wait("would take away"); press("Remove"); same("remove", address); undone("a removal of a source")
+            # The skill that is the person's own is from there too, by another record, and stays out of it.
+            told = json.loads(subprocess.run([program, "sources", "--json"], cwd=two, env={"HOME": str(two), **CLEAN}, check=True, capture_output=True).stdout); its = next(s["id"] for s in told["data"]["sources"] if s["installer"] == "dotagents")
+            use("shelf", "Sources"); wait("Every folder"); press("Look Now"); wait("Sources, 2 newer")
+            press("Update…", "Update acme/pack?"); wait("+ Newest."); press("Update"); same("update", its); wait("Sources, 1 newer"); undone("an update of a source"); wait("Sources, 2 newer")
+            press("Remove…", "Remove acme/pack?"); wait("would take away"); press("Remove"); same("remove", its); undone("a removal of a source")
     finally: daemon.terminate(); daemon.wait()
 
 

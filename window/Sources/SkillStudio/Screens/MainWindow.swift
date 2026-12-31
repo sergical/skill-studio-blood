@@ -129,6 +129,8 @@ struct MainWindow: View {
         .onChange(of: browser.page) { _, page in
             if page != nil { Task { await browser.readAnew() } }
         }
+        // Also while they are not on screen, for the number in the sidebar.
+        .task(id: browser.library.moment) { if browser.library.hasList { await browser.sources.read() } }
         // It waits for the agents that the person chose, and never holds up the list.
         .task(id: browser.library.hasList) { if browser.library.hasList { await browser.sources.keepLooking() } }
         .task {

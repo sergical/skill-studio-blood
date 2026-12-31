@@ -56,7 +56,28 @@ fn locked(lock: str) -> Option<Map<str, Map<str, str>>> {
 /// Where `source` lies as `agents.toml` in `dir` spells it. A short name is on `host`.
 fn address_of(source: str, dir: str, host: str) -> str {
     if source.starts_with("path:") { return std.path.normalize(std.path.join(dir, cut(source, ":").1)) }
+    if source.starts_with("git://") { return source.clone() }
     if is_short(source) { "https://${host}/${pinned(source).0}" } else { std.text.strip_prefix(source, "git:") ?? pinned(source).0 }
+}
+
+/// The host that a short name means now, by the text `list` of `agents.toml`.
+fn host_of(list: str) -> str { if keys.get(list, .Toml { at: [], key: "defaultRepositorySource" }) is .Some(v) && keys.bare(v) == "gitlab" { "gitlab.com" } else { "github.com" } }
+
+/// Where the skill of `row` in the lock is from. The host that short names mean now may be another one than when it was installed, so without its address that is not known.
+fn installed_from(row: Map<str, str>, dir: str, host: str) -> Option<str> {
+    if row.lookup_str("resolved_url") is .Some(url) { return .Some(url) }
+    let source = no_at(row.lookup_str("source") ?? "")
+    if is_short(source) { .None } else { .Some(address_of(source, dir, host)) }
+}
+
+/// Where the row `w` of the list has its skills from. The lock `has` knows where a source with this name really is, first by the skill of the row itself.
+fn lies_at(w: Wish, has: Map<str, Map<str, str>>, dir: str, host: str) -> Option<str> {
+    let rows: Vec<Map<str, str>> = []
+    if has.lookup_str(w.name) is .Some(own) { rows.push(own) }
+    for name in has.keys_view() { if has.lookup_str(name) is .Some(row) { rows.push(row) } }
+    rows.retain { row => no_at(row.lookup_str("source") ?? "") == w.source }
+    for row in rows { if installed_from(row, dir, host) is .Some(at) { return .Some(at) } }
+    if rows.is_empty() { .Some(address_of(w.source, dir, host)) } else { .None }
 }
 
 /// The text of the record at `path`, empty when there is none or it cannot be read.
@@ -79,8 +100,7 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
     let before = lost.len()
     let has = locked(toml_of(lock_at, mut lost)) ?? { lose(mut lost, damaged(lock_at, "It is not a list of installed skills this program can read")); Map.new() }
     let sure = lost.len() == before
-    let host = if keys.get(list, .Toml { at: [], key: "defaultRepositorySource" }) is .Some(v) && keys.bare(v) == "gitlab" { "gitlab.com" } else { "github.com" }
-    let out: Vec<Row> = []
+    let (host, out): (str, Vec<Row>) = (host_of(list), [])
     for name in has.keys_view() {
         let row = has.lookup_str(name) ?? Map.new()
         let (source, inside) = (no_at(row.lookup_str("source") ?? ""), row.lookup_str("resolved_path") ?? "")
@@ -88,15 +108,11 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
         let pin = if by < asked.len() { asked[by].pin.clone() } else { row.lookup_str("resolved_ref") ?? "" }
         // Older versions wrote `commit`.
         let commit = row.lookup_str("resolved_commit") ?? row.lookup_str("commit") ?? ""
-        // The host that short names mean now may be another one than when this was installed, so without its address it is not known where it is from.
-        let address: Option<str> = if row.lookup_str("resolved_url") is .Some(url) { .Some(url) } else if is_short(source) { .None } else { .Some(address_of(source, dir, host)) }
-        out.push(Row { from: source, address, skill: name.clone(), inside: some(inside), at: At { pin: some(pin), commit: some(commit), version: .None }, takes: .None, installed: .Some(true), tree: .None })
+        out.push(Row { from: source, address: installed_from(row, dir, host), skill: name.clone(), inside: some(inside), at: At { pin: some(pin), commit: some(commit), version: .None }, takes: .None, installed: .Some(true), tree: .None })
     }
     for w in asked {
         if w.name != "*" && has.contains_str(w.name) { continue }
-        // The lock knows where a source with this name really is.
-        let known = out.find_index { r => r.from == w.source }
-        let address: Option<str> = if known is .Some(i) { out[i].address.clone() } else { .Some(address_of(w.source, dir, host)) }
+        let address = lies_at(w, has, dir, host)
         let at = At { pin: some(w.pin), commit: .None, version: .None }
         if w.name == "*" {
             let path = std.path.normalize(w.path)
@@ -199,11 +215,14 @@ fn dotagents_says(s: Source, names: Vec<str>, all: bool, known: Vec<(str, str, s
     let (out, lost): (Vec<Say>, Vec<facts.Unread>) = ([], [])
     let git_at = std.path.join(std.path.parent(list_at) ?? "/", ".agents/.gitignore")
     let git = if s.repo is .Some(_) { text_of(git_at, mut lost) ?? "" } else { "" }
+    let (dir, host) = (std.path.parent(list_at) ?? "/", host_of(list))
     for i in 0..asked.len() {
         let (w, source) = (asked[i].clone(), field(list, i, "source"))
+        // The row of another host can have the same short name.
+        let its = match (s.address, lies_at(w, has, dir, host)) { (.Some(a), .Some(b)) => key_of(a) == key_of(public(b)), (.None, .None) => key_of(s.name) == key_of(w.source), _ => false }
         let row: keys.Place = .SkillRow { name: w.name.clone(), source: source.clone() }
-        if w.name != "*" { if names.contains(w.name) && (!all || s.is_called(w.source)) { out.push(Say { file: list_at.clone(), skill: w.name.clone(), place: row, to: .None }) }; continue }
-        if all && s.is_called(w.source) { out.push(Say { file: list_at.clone(), skill: "", place: row, to: .None }); continue }
+        if w.name != "*" { if names.contains(w.name) && (!all || its) { out.push(Say { file: list_at.clone(), skill: w.name.clone(), place: row, to: .None }) }; continue }
+        if all && its { out.push(Say { file: list_at.clone(), skill: "", place: row, to: .None }); continue }
         for name in names {
             let is = has.lookup_str(name) ?? Map.new()
             if (every && w.leaves_open(name)) || w.takes(name, no_at(is.lookup_str("source") ?? ""), is.lookup_str("resolved_path") ?? "") || known.any({ k => k.0 == name && w.takes(name, k.1, k.2) }) { out.push(Say { file: list_at.clone(), skill: name.clone(), place: .But { source: source.clone(), name: name.clone() }, to: .Some("") }) }
