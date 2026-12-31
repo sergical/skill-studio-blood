@@ -479,7 +479,7 @@ No list in the program says which fault an agent minds. [readers.blood](../core/
 - **Claude Code** puts the text of each line `key: text` at the start of a line in double quotes when it has one of `` {}[]*&#!|>%@` `` or `: ` in it, and reads again. When that fails too, it is deaf. Its header ends at the next `---`, also inside a text.
 - **Grok Build** does the same. When that fails, it still picks the name and the description from their lines. With a line in it that is `---` behind spaces it finds no header at all.
 - **Codex** puts a text in single quotes, at any depth, when it has `: ` in it, or starts with `[`, `{`, `@` or a backquote and is no YAML alone. When that fails, it refuses. It wants a description, `metadata` with keys below it, and at most 64 characters in the name.
-- **OpenCode** makes the text of each line at the left edge that is no YAML alone a block, and so one with more behind its closing bracket. When that fails, it refuses. The name and the description have to be texts.
+- **OpenCode** makes the text of each line at the left edge that is no YAML alone a block, and so one with more behind its closing bracket. Without a second `---` it mends nothing. When it cannot read the lines, it refuses. The name and the description have to be texts.
 - **pi** mends nothing and refuses. It wants a description that is a text.
 
 Who may start a skill is also for the readers to say, with each agent's own words, asked on 30 December. What is none of them is no:
@@ -491,7 +491,7 @@ Who may start a skill is also for the readers to say, with each agent's own word
 | Grok Build | `true`, `True`, `TRUE`, and `"true"` | only when asked | not by hand |
 | pi | `true`, `True`, `TRUE` | only when asked | not read |
 
-Codex reads neither, and for Cursor a plain `true` is a guess. `set` writes a plain `true` or `false`, in the place of any other word, and an author's word for `user-invocable` stays in a comment above it, so that `auto` brings it back.
+Codex reads neither, and for Cursor a plain `true` is a guess. `set` leaves an author's word for `user-invocable` alone when every agent takes it as wanted. Any other gives way to a plain `true` or `false`, and stays in a comment above it, so that `auto` brings it back.
 
 The YAML is read by Blood's library. What an agent's own library does otherwise is in one place there, `parsed_by`. The five do not agree on these:
 
@@ -525,7 +525,7 @@ All of them load a header that is valid YAML with `&name`, `*name` or `!!str` in
 with a description of more than 1024 characters.
 
 On 30 December 16,200 headers made of pieces that people write were read by our readers and by the real parsing code of Codex, OpenCode and pi, and 1,200 of them by Claude Code and Grok Build themselves. Known to stay wrong: a date alone as the description, which OpenCode refuses;
-a last quote with a backslash before it, with which pi loads the skill; `description:[x]: text` beside a second description, with Codex; a text that starts with `! `, where Grok Build shows the text of the skill; `set` with `ask` for a `user-invocable:` with nothing after it, which it refuses; and Windows line ends with a fault, where Claude Code is deaf to some of them.
+a last quote with a backslash before it, with which pi loads the skill; `description:[x]: text` beside a second description, with Codex; a text that starts with `! `, where Grok Build shows the text of the skill; `set` with `ask` for a `user-invocable:` with nothing after it, which it refuses; a person's `true` or `false` in the place of the one that `set` wrote over a word that agents take in two ways, such as `yes`, which `auto` and `update` take for our own; and Windows line ends with a fault, where Claude Code is deaf to some of them.
 
 [faults.blood](../core/facts/faults.blood) says in words what Blood's strict reader minds, line by line, and how a person mends it. A fault belongs to each agent that still minds the header when all the others in it are mended. It stops at 20. `fix` writes only when nothing is wrong but that texts need quotes, none of them the name, and when by the same readers
 every agent then loads the skill, and each that loaded it before has the same name and description after. So it leaves `Read: it # soon` alone, where some agents have the comment in the text, and `metadata: author: Jane`, which Codex refuses in quotes too.
@@ -768,7 +768,7 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
 - `show`, `set` and the wants file find a skill by the same function, `named`, so a name means one skill everywhere.
 - `auto` is a choice like the others: it is kept in the wants file, so `apply` keeps it after a reinstall, whatever the
   author's header says. `undo` takes that line back.
-- `auto` for every agent gives back what the author wrote for `user-invocable`. `off` writes `false` there, and `ask` writes `true` over an author's `false`. Right above the key the program then leaves a
+- `auto` for every agent gives back what the author wrote for `user-invocable`. `off` writes `false` there, and `ask` writes `true` over an author's `false`, but neither writes over a word that every agent takes so already, such as `False` for `off`. Right above the key the program then leaves a
   comment line that says what was there before: `# Before Skill Studio, user-invocable was not set`, or `was false`, or `was true`. `auto` puts that back and takes the line out.
   - The fact stands in the file it is about, so a new edition of the skill takes it away with everything else, and is taken as it is. Another Mac reads it too.
   - A key without that line is the author's or a person's, and `auto` leaves it. So is a value below the line that the program does not write there: it counts, and the line goes.
