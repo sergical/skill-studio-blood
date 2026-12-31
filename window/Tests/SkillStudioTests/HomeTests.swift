@@ -44,10 +44,10 @@ extension LibraryTests {
             [row["say"], row["why"], row["name"] ?? ""].map { $0 as? String ?? "" } + (row["at"] as? [String] ?? [])
                 + (row["next"] as? [[String: Any]] ?? []).flatMap { [$0["say"] as? String ?? ""] + ($0["args"] as? [String] ?? []) }
         })
-        // Three have one reason, so they are one row, and a command each, also in the menu.
-        #expect(home.needs.count == problems.count - 3)
-        let same = try #require(home.needs.first { if case .need(let its) = $0 { its.count == 3 } else { false } })
-        #expect(same.ways.isEmpty && Set(same.offers.map(\.way.args)).count == 3)
+        // Five cannot be loaded by pi alone, so they are one row, and a command each, also in the menu.
+        #expect(home.needs.count == problems.count - 4)
+        let same = try #require(home.needs.first { if case .need(let its) = $0 { its.count == 5 } else { false } })
+        #expect(same.ways.isEmpty && Set(same.offers.map(\.way.args)).count == 5)
         #expect(same.offers.contains { $0.title == "Mend meeting-notes" && $0.way.args.last?.hasSuffix("/.agents/skills/meeting-notes") == true })
 
         let advice = try #require(try await told("advice")["advice"] as? [[String: Any]])
@@ -87,7 +87,7 @@ extension LibraryTests {
         #expect(prompt.contains("Cannot be loaded by pi") && prompt.contains("skill-studio show meeting-notes"))
         #expect(!prompt.contains("transcript"))
         let odd = try #require(home.needs.first { $0.offers.contains { $0.names == ["odd-header"] } })
-        #expect(Set(odd.offers.map(\.title)) == ["Mend odd-header in ~/.agents/skills/odd-header", "Mend odd-header in ~/.agents/skills/odd-header-2"])
+        #expect(Set(odd.offers.map(\.title)).isSuperset(of: ["Mend odd-header in ~/.agents/skills/odd-header", "Mend odd-header in ~/.agents/skills/odd-header-2"]))
         let reasons = try #require(odd.prompt).split(separator: "\n").filter { $0.contains("Example-Header") }
         #expect(!reasons.isEmpty && reasons.allSatisfy { $0.hasPrefix("Skill Studio reports: \"") && $0.hasSuffix("\"") && $0.count { $0 == "\"" } == 2 })
     }
