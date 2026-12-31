@@ -748,15 +748,22 @@ pub fn value(v: Option<str>) -> str { match v { .None => "not set", .Some(x) => 
 fn gone(path: str) -> bool needs { disk.Read } { try { nothing(disk.Read.resolve(path)?) } catch { std.sys.IoError { kind, .. } => kind is .NotFound || kind is .NotDir } }
 
 /// The highest folder above `real` that is not there, or `real` itself where they all are, or where something `live` is: see `Flip`.
-fn above(real: str, live: Mark) -> str needs { disk.Read } {
+/// When several new skills share a missing parent, the first exchange
+/// supplies it. Later ones move only their own branch below it. Recovery
+/// undoes them in reverse order, leaving the first exchange intact again.
+fn above(real: str, live: Mark, supplied: Vec<str>) -> str needs { disk.Read } {
     let top = real.clone()
-    while live.is is .Nothing && id_of(std.path.parent(top) ?? "/") is .None { top = std.path.parent(top) ?? "/" }
+    while live.is is .Nothing && id_of(std.path.parent(top) ?? "/") is .None {
+        let parent = std.path.parent(top) ?? "/"
+        if supplied.any({ p => p.starts_with("${parent}/") }) { break }
+        top = parent
+    }
     top
 }
 
 /// The exchange that puts edit `i` of `c` on `side`, or `None` when it is there or cannot go: then `out` says why. `was` is the edit's newest exchange, see `newest`. While the disk
 /// holds what that left, it is that one the other way, or its old bytes written anew: the only way a folder or link moves, but for one that was put in place and is otherwise as it was: see there. Keys of a file that changed since are set in the file as it is now.
-fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n: u64, mut out: Settled, mut looks: Map<str, facts.Facts>) -> Option<Flip>
+fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Flip, bool)>, side: Side, n: u64, supplied: Vec<str>, mut out: Settled, mut looks: Map<str, facts.Facts>) -> Option<Flip>
     needs { disk.Read, disk.Change } fails { std.sys.IoError } {
     let e = c.edits[i]
     let at = spot_of(e)
@@ -776,7 +783,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
             if was is .Some((_, after)) && after != (side is .After) { turned } else { .None }
         }
         .Put { was: held, what, .. } => {
-            let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live))
+            let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live, supplied))
             // Taken back, and the folders that went with it are there again: it is made anew from what was put aside.
             let kept = if was is .Some((f, after)) && !after && turned is .None && mark(spare_of(dir, c, f)) == f.live { tucked(dir, c, f) } else { "" }
             if (was is .None || !kept.is_empty()) && whole && live.is == held && side is .After {
@@ -856,7 +863,7 @@ fn planned(who: Vec<agents.Agent>, dir: str, c: Change, i: u64, was: Option<(Fli
                 if side is .Before && !lists.is_empty() { out.against.push("${at.asked}: ${elsewhere(who, c, at.asked, sets) ?? by_hand(sets, lists)}") } else { out.changed_since.push(at.asked.clone()) }
                 return .None
             }
-            let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live))
+            let (spare, top) = (free(dir, "${i}.${n}"), above(at.real, live, supplied))
             let file = "${std.path.join(dir, spare)}${at.real[top.len()..at.real.len()]}"
             disk.Change.stage(file, next, at.real, bits)?
             .Some(Flip { edit: i, live, new: mark(std.path.join(dir, spare)), spare, top: if top == at.real { "" } else { top }, bits: mark(file).mode })
@@ -988,12 +995,16 @@ fn ready(who: Vec<agents.Agent>, root: str, name: str, c: Change, t: Turn, all: 
     out.changed_since = strangers(c, t is .Undo)
     out.held = held(all, name, c)
     let flips: Vec<Flip> = []
+    let supplied: Vec<str> = []
     let clear = out.ok()
     for i in 0..c.edits.len() {
         if t is .Undo && !mine[i] { continue }
         if !clear || !out.failed.is_empty() { continue }
-        let next = try { planned(who, from, c, i, newest(from, c, p, i), t.side(), n, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
-        if next is .Some(f) { flips.push(f) }
+        let next = try { planned(who, from, c, i, newest(from, c, p, i), t.side(), n, supplied, mut out, mut looks)? } catch { std.sys.IoError { path, .. } => { out.failed.push(path); continue } }
+        if next is .Some(f) {
+            if !f.top.is_empty() && f.live.is is .Nothing { supplied.push(spot_of(c.edits[i]).real.clone()) }
+            flips.push(f)
+        }
     }
     let (held, seen): (Vec<Flip>, Vec<str>) = if resumed && stopped is .Some(s) { (s.flips.filter { f => went(from, c, f) && !(flips.any { x => x.edit == f.edit }) }, s.seen.clone()) } else { ([], []) }
     out.back = t is .Undo && out.ok() && flips.is_empty() && held.is_empty()

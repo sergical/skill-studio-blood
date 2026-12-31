@@ -13,6 +13,9 @@ pub enum Tool { Git, PlainGit, Claude, Trash, Curl }
 pub struct Ran { code: u8, out: str, err: str }
 
 pub shareable service Tools {
+    /// Run only the locally installed owner, in an empty project with its own home.
+    fn install(dot: bool, project: str, home: str, repo: str) -> Ran fails { std.sys.IoError };
+
     /// Runs `tool` in `folder` for at most `seconds`. Fails as `.NotFound` when it is not on this Mac, and as `.TimedOut` when it was ended for taking longer. Any exit
     /// number is an answer.
     fn run(tool: Tool, args: Vec<str>, folder: str, seconds: u64) -> Ran fails { std.sys.IoError };
@@ -29,6 +32,24 @@ const OUR_GIT: [str; 3] = ["GIT_NO_LAZY_FETCH=1", "LC_ALL=C", "GIT_OPTIONAL_LOCK
 
 /// The programs as they are found in `dirs`, the value of `PATH`, but for `trash`, which is the one at that path, and `curl`, which is that of macOS: a person may have another of that name.
 pub layer Tools.Live(dirs: str, trash: str): Tools needs { std.sys.Process, std.sys.Fs } {
+    fn install(dot: bool, project: str, home: str, repo: str) -> Ran fails { std.sys.IoError } {
+        // No npx download, project node_modules, inherited settings, logins, or agent homes.
+        let name = if dot { "dotagents" } else { "skills" }
+        let safe: Vec<str> = []
+        for dir in dirs.split(":") {
+            if !dir.starts_with("/") { continue }
+            let real = std.sys.Fs.resolve(dir) ?? { continue }
+            if real != repo && !real.starts_with("${repo}/") { safe.push(real) }
+        }
+        let path = safe.map { d => std.path.join(d, name) }.find { p => std.sys.Fs.exists(p) ?? false } ?? { fail std.sys.io(.NotFound, name) }
+        if std.sys.Fs.resolve(path)?.starts_with("${repo}/") { fail std.sys.io(.Denied, name) }
+        let env: Vec<str> = ["-i", "PATH=${std.text.join(safe, ":")}", "HOME=${home}", "TMPDIR=${home}", "CI=1", "SKILLS_NO_CONFIG=1", "DISABLE_TELEMETRY=1", "NO_COLOR=1", "GIT_CONFIG_SYSTEM=/dev/null", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_CEILING_DIRECTORIES=${project}"]
+        for q in QUIET { env.push(q.clone()) }
+        env.push(path)
+        if dot { env.append_move(["--project", "install"]) } else { env.append_move(["install", "--frozen-lockfile", "--agent", "universal"]) }
+        ended("/usr/bin/env", env, project, 120)?
+    }
+
     fn run(tool: Tool, args: Vec<str>, folder: str, seconds: u64) -> Ran fails { std.sys.IoError } {
         if tool is .Trash { return ended(trash, args, folder, seconds)? }
         if tool is .Curl { return ended("/usr/bin/curl", args, folder, seconds)? }

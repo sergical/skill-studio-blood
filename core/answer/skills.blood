@@ -129,9 +129,13 @@ pub struct Turn { name: str, agent: str, was: Option<State>, now: Option<State> 
 @derive(Eq, Show, std.Json)
 pub struct Update { id: str, name: str, source: str, from: str, to: str, pin: Option<str>, files: Vec<File>, scripts: Scripts, trust: Vec<Doubt>, came: Vec<str>, went: Vec<str>, turned: Vec<Turn>, @std.Json(omit_empty) before: Option<str> = .None, @std.Json(omit_empty) given_up: Option<Vec<str>> = .None, @std.Json(omit_empty) kept: Option<Vec<str>> = .None, @std.Json(omit_empty) overlaps: Vec<Overlap> = [] }
 
+/// One missing skill in a repo, in both the preview and the change.
+@derive(Eq, Show, std.Json)
+pub struct Restore { name: str, path: str, source: str, installer: sources.Installer, commit: str, links: Vec<str>, trust: Vec<Doubt>, scripts: Scripts }
+
 /// What a command that writes answers: every skill it changed, whole, as it is now, and every plugin. `updates` is there only in the answer of `update`.
 @derive(Eq, Show, std.Json)
-pub struct Changed { agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left>, @std.Json(omit_empty) updates: Option<Vec<Update>>, @std.Json(omit_empty) skipped_reported: Option<Vec<str>> = .None }
+pub struct Changed { @std.Json(omit_empty) restores: Option<Vec<Restore>> = .None, agents: Vec<Agent>, skills: Vec<Skill>, gone: Vec<str>, plugins: Vec<Turned>, left: Vec<Left>, @std.Json(omit_empty) updates: Option<Vec<Update>>, @std.Json(omit_empty) skipped_reported: Option<Vec<str>> = .None }
 
 pub fn agents_of(who: Vec<agents.Agent>) -> Vec<Agent> { who.map { a => Agent { id: a.key.clone(), name: a.name.clone() } } }
 

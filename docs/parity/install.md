@@ -75,7 +75,7 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | Copy a line that lets a teammate install the same thing | keep | missing | S | `show SOURCE` prints it, without secrets |
 | Make a new pack folder from installed skills | keep | missing | S | `export FOLDER NAME...`, only into a new or empty folder |
 | Move skills to another repo, such as your fork | merge | done | S | `update NAME --from SOURCE`, one skill at a time, whoever installed it. Undo brings the old source back |
-| Bring back the skills a repo's lock file names | merge | missing | S | `apply --here`. It runs the installer that owns the lock and refuses to touch an edited copy |
+| Bring back the skills a repo's lock file names | merge | done for Git | M | [`apply --here`](#restoring-a-repos-skills) checks existing copies and restores missing ones in one change |
 | Skills that come inside npm packages | merge | missing | S | The same `apply --here` runs `npx skills` for it. Copy none of Rust's dependency reading |
 
 ### Accepted for now
@@ -534,6 +534,18 @@ Whether another skill names this one in its text is for step 11, where that is r
 3. **An edit that puts a whole folder in place.** `change` can move a folder aside today. Its exchange already works both ways, so this is a new kind of edit, not a new engine. Then `add`, `update` and `remove` for Skill Studio's own skills.
 4. **Write into an installer's record what it would write itself**, in the same change as the folder, and never run it. `remove` and `update` do this: see "The records of the two installers".
 5. Own versions, plugins, then Browse. For skills.sh use the Mac's `curl`: Blood's own encryption is not audited.
+
+### Restoring a repo's skills
+
+Run `apply --here --preview` from the repo or a folder below it. This shows the missing skills, sources, links and warnings. Use `apply --here` to restore them. The same trust checks as for `add` apply. A repo's records cannot grant trust. A reported source needs separate permission even to preview. Plain `apply` still follows the choices file.
+
+Have the owning command on PATH outside the repo. Skill Studio runs `skills install --frozen-lockfile --agent universal` for Git entries with whole-folder hashes in version 2 of `skills-lock.json`. The installer needs an existing copy to verify the old version 1 hash during migration. It cannot do that for a missing skill.
+
+For `agents.toml`, Skill Studio runs `dotagents --project install` with the skill declarations and their source restrictions, even if the repo shares no `agents.lock`. This follows the declared refs. It compares an existing skill with its recorded revision when the source has moved. A wildcard can bring new skills. Only restored skills get lock entries, ignore lines and individual links for the configured agents Skill Studio knows.
+
+Each installer gets its own temporary home and project. Neither sees the person's agent settings or Git login environment. Only installed tools run. Skill Studio does not download an installer. A failed install, an edited copy or a change to the skills or records during the fetch stops the restore. One Undo takes the whole change back. When the restore created a lock and another installer changed it since, Undo refuses to remove it.
+
+[The restore check](../../checks/restore.py) runs both real tools against disposable Git repos. dotagents 3.5.0 can rewrite Claude hooks, MCP settings and lock entries for skills already present. The check compares the project before and after, including those files.
 
 ### The records of the two installers
 

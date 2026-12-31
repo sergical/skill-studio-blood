@@ -103,7 +103,7 @@ fn npx_source(new: New, home: bool) -> Vec<(str, Option<str>)> {
 }
 
 /// The hash `npx skills` 1.13 has for the files in the folder `dir`: of each, in the order of their paths, its path, its length and its content, with plain line ends. `None` when a link leads out of `dir`: what is there is not read.
-fn npx_hash(dir: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
+pub fn npx_hash(dir: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
     let (paths, top): (Vec<str>, str) = ([], disk.Read.resolve(dir)?)
     if !npx_files(dir, top, top, "", mut paths)? { return .None }
     paths.sort_by { a, b => std.bytes.cmp(a, b) }
