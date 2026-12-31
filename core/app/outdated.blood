@@ -52,7 +52,7 @@ fn unasked(e: Entry, allowed: bool) -> Option<str> {
     if !allowed && e.of.reported_source == .Some(true) { return .Some(REPORTED) }
     let o = e.shown
     if o.address is .Some(a) { return if a.starts_with("/") || a.starts_with("file:") { .Some("It is a folder on this Mac, so there is nothing to fetch.") } else { .None } }
-    .Some(if o.installer is .ClaudePlugin { "Its marketplace's list on this Mac does not say where it is." } else { "The record gives no git address for it. A skill from an npm package is updated with that package." })
+    .Some(if o.installer is .ClaudePlugin { "Its marketplace's list on this Mac does not say where it is." } else if o.installer is .Dotagents { "Its record has no address, so it is not known on which host ${o.name} was when it was installed." } else { "The record gives no git address for it. A skill from an npm package is updated with that package." })
 }
 
 /// The folder in `room` that the source at `address` is fetched to.

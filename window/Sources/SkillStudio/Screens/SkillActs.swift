@@ -128,7 +128,7 @@ struct ReviewAct: View {
 
     /// The title says what is asked now. That can be a way out, which is another command than the one that was pressed.
     private func title(_ args: [String]) -> String {
-        let named = args.dropFirst().prefix { !$0.hasPrefix("--") }.map { browser.library.skill($0)?.name ?? $0 }
+        let named = self.plan.names(in: args, browser.library.skill)
         let name = named.count == 1 ? named[0] : "\(named.count) skills"
         return switch args.first {
         case "fix": "Mend \(name)?"

@@ -15,6 +15,8 @@ final class Library {
         case many([Skill.ID])
         /// The buttons on the page of a skill.
         case page(Skill.ID)
+        /// The buttons on the page of a source.
+        case source(Source.ID)
         /// A row of the history.
         case change(Past.ID)
         /// A command that the program offered, on the page of this agent, or else on Home.
@@ -560,6 +562,11 @@ final class Library {
         let names: [String]
         let repo: String?
         var args: [String]
+        /// What a command is about, in the names that the person knows. A way out can be about fewer.
+        func names(in args: [String], _ skill: (Skill.ID) -> Skill?) -> [String] {
+            func about(_ args: [String]) -> [String] { Array(args.dropFirst().prefix { !$0.hasPrefix("--") }) }
+            return about(args) == about(self.args) ? names : about(args).map { skill($0)?.name ?? $0 }
+        }
         /// What the person knows it by.
         var name: String { names.count == 1 ? names[0] : "\(names.count) skills" }
 
@@ -593,6 +600,22 @@ final class Library {
         plan = Plan(act: act, place: place, names: names, repo: repo, args: args)
     }
 
+    /// The same for all that a source brought.
+    func plan(_ act: Act, for source: Source) {
+        guard canChange, source.isOurs else { return }
+        plan = Plan(act: act, place: .source(source.id), names: [source.name], repo: repo, args: [act == .remove ? "remove" : "update", source.asked] + (source.repo == nil ? [] : ["--here"]))
+    }
+
+    func sources() async throws(Trouble) -> SourceList {
+        await asking?.value
+        return try await program.sources()
+    }
+
+    func newer() async throws(Trouble) -> Newer {
+        await asking?.value
+        return try await program.newer()
+    }
+
     func export(_ skills: [Skill], to folder: URL) async throws(Trouble) -> String {
         await asking?.value
         return try await program.export(once(skills.map(\.name)), to: folder.path(percentEncoded: false), here: skills.first?.repo != nil)
@@ -620,8 +643,7 @@ final class Library {
     func confirm(_ plan: Plan, _ args: [String], allowing: Bool, ended: @escaping (Place) -> Void) {
         guard self.plan?.id == plan.id, repo == plan.repo else { return }
         self.plan = nil
-        // The person may have gone on to a way out that is about fewer.
-        let names = args.dropFirst().prefix { !$0.hasPrefix("--") }.map { skill($0)?.name ?? $0 }
+        let names = plan.names(in: args, skill)
         begin(Press(what: .offered(args, words(args, about: names), names), place: plan.place, isAllowed: allowing && !args.contains("--allow-shared"), ended: ended))
     }
 

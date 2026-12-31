@@ -124,7 +124,7 @@ struct SkillListColumn: View {
         case .all: "Skills"
         case .want(let want): want.title
         case .agent(let id): library.agents.first { $0.id == id }?.name ?? id
-        case .home, .activity, .changes: ""
+        case .home, .activity, .sources, .changes: ""
         }
     }
 

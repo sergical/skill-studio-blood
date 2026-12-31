@@ -120,6 +120,19 @@ nonisolated struct Program: Sendable {
         return reply.said
     }
 
+    func sources() async throws(Trouble) -> SourceList {
+        let reply: Reply<SourceList?> = try await ask(reading("sources"))
+        guard let list = reply.content else { throw .unreadable }
+        return list
+    }
+
+    /// Asks every source what it has now, with the person's own git and its logins.
+    func newer() async throws(Trouble) -> Newer {
+        let reply: Reply<Newer?> = try await ask(reading("outdated"))
+        guard let newer = reply.content else { throw .unreadable }
+        return newer
+    }
+
     /// What needs the person.
     func problems() async throws(Trouble) -> [Problem] {
         let reply: Reply<Problems?> = try await ask(reading("look"))
@@ -213,7 +226,7 @@ nonisolated struct Program: Sendable {
     }
 
     /// Those that ask a source first wait for the network and for git.
-    private func time(for words: [String]) -> Duration { ["add", "update"].contains(words[0]) ? max(patience, .seconds(180)) : patience }
+    private func time(for words: [String]) -> Duration { ["add", "update", "outdated"].contains(words[0]) ? max(patience, .seconds(180)) : patience }
 
     @concurrent
     private func ask<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Reply<Content?> {

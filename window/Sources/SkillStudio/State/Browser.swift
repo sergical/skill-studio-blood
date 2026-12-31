@@ -14,13 +14,17 @@ final class Browser {
         case agent(Agent.ID)
         /// No skills, but how often they were used.
         case activity
+        /// No skills, but where they are from.
+        case sources
         /// What was changed, and the page of a skill it was about.
         case changes
 
         var want: Want? { if case .want(let want) = self { want } else { nil } }
         var agent: Agent.ID? { if case .agent(let agent) = self { agent } else { nil } }
         /// Whether skills are on it.
-        var hasSkills: Bool { ![.home, .activity, .changes].contains(self) }
+        var hasSkills: Bool { ![.home, .activity, .sources, .changes].contains(self) }
+        /// Whether the page of a skill can be beside it.
+        var hasPage: Bool { hasSkills || self == .changes }
     }
 
     let setup = Setup()
@@ -28,6 +32,7 @@ final class Browser {
     let library: Library
     let activity: Activity
     let history: History
+    let sources: Sources
     private(set) var home: Home!
     var shelf: Shelf = .home {
         didSet {
@@ -129,6 +134,7 @@ final class Browser {
         navigation = Navigation(startingRepo: library.repo)
         activity = Activity(library: library)
         history = History(library: library)
+        sources = Sources(library: library)
         home = Home(library: library, history: history) { [activity] in await activity.counted() }
     }
 
@@ -258,7 +264,7 @@ final class Browser {
     func count() async {
         guard library.hasList else { return }
         await activity.count()
-        if shelf != .home, shelf != .activity { await library.look() }
+        if shelf.hasPage { await library.look() }
     }
 
     /// Reads all that is shown, and counts the uses, which the advice on Home waits for.
@@ -303,7 +309,7 @@ final class Browser {
 
     /// Goes to the page of a skill, from wherever the person is. The history has it beside its rows, and no row is chosen there that is not about it.
     func open(_ skill: Skill.ID) {
-        if shelf == .activity || shelf == .home { (shelf, wantsGrid) = (.all, false) }
+        if !shelf.hasPage { (shelf, wantsGrid) = (.all, false) }
         if shelf == .changes, let row, let name = library.skill(skill)?.name, !row.words(library.name).skills.contains(name) { change = nil }
         // What hides it is cleared: a shelf that it is not on, and the filters.
         if shelf.hasSkills, let row = library.skill(skill) {
@@ -333,6 +339,7 @@ final class Browser {
             if !shelf.hasSkills { shelf = .all }
             if !here.allSatisfy({ library.skill($0).map(passing(filters)) == true }) { (shelf, filters) = (.all, Filters()) }
             (wantsGrid, selection) = (false, Set(here))
+        case .source(let id): (shelf, sources.chosen) = (.sources, id)
         case .change(let id): (shelf, change) = (.changes, id)
         case .offer(_, let agent):
             if let agent = library.page(of: agent) { (shelf, chosen) = (.agent(agent), nil) } else { shelf = .home }
@@ -409,7 +416,7 @@ final class Browser {
     /// The switch that the menu presses: that of the chosen cell in the grid, and elsewhere the one for all agents.
     var target: (place: Library.Place, stand: any Stand)? {
         if !picks.isEmpty { return (.many(picks.map(\.id)), library.together(picks)) }
-        guard shelf != .activity, shelf != .home, let skill = chosen.flatMap(library.skill) else { return nil }
+        guard shelf.hasPage, let skill = chosen.flatMap(library.skill) else { return nil }
         guard showsGrid else { return (Library.Place(skill: skill.id), skill.all) }
         return skill.each.first { $0.agent == column }.map { (Library.Place(skill: skill.id, agent: $0.agent), $0) }
     }
@@ -418,11 +425,12 @@ final class Browser {
     private func sees(_ place: Library.Place) -> Bool {
         switch place {
         case .one(let skill, let agent):
-            if shelf == .home || shelf == .activity || agent.map(isListed) == false { false }
+            if !shelf.hasPage || agent.map(isListed) == false { false }
             else if !showsGrid, picks.isEmpty, chosen == skill { true }
             else { shelf.hasSkills && library.skill(skill).map(passing(filters)) == true }
-        case .page(let skill): shelf != .home && shelf != .activity && !showsGrid && picks.isEmpty && chosen == skill
+        case .page(let skill): shelf.hasPage && !showsGrid && picks.isEmpty && chosen == skill
         case .many(let skills): Set(picks.map(\.id)) == Set(skills)
+        case .source(let id): shelf == .sources && sources.chosen == id
         case .change: shelf == .changes
         case .offer(_, let agent): page == (library.page(of: agent).map(Home.Page.agent) ?? .all)
         }
@@ -489,7 +497,7 @@ final class Browser {
             chosen = skill
             if let agent { column = agent }
         case .change(let id): change = id
-        case .page, .many, .offer: break
+        case .page, .many, .source, .offer: break
         }
     }
 
@@ -502,7 +510,7 @@ final class Browser {
         let ids: [Skill.ID] = switch place {
         case .one(let skill, _), .page(let skill): [skill]
         case .many(let skills): skills
-        case .change, .offer: []
+        case .source, .change, .offer: []
         }
         let isGone = !ids.isEmpty && ids.allSatisfy { library.skill($0) == nil }
         let there = isGone ? library.turned.map(Library.Place.change) ?? place : place
@@ -516,7 +524,7 @@ final class Browser {
 
     private func holds(_ shelf: Shelf, _ skill: Skill) -> Bool {
         switch shelf {
-        case .all, .home, .activity, .changes: true
+        case .all, .home, .activity, .sources, .changes: true
         case .want(let want): skill.each.contains { library.shown($0, of: skill.id).want == want }
         case .agent(let agent): skill.each.contains { $0.agent == agent && $0.loads }
         }

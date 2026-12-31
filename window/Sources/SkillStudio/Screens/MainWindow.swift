@@ -55,6 +55,7 @@ struct MainWindow: View {
                 switch browser.shelf {
                 case .home: HomeColumn(browser: browser)
                 case .activity: ActivityColumn(browser: browser)
+                case .sources: SourcesColumn(browser: browser)
                 case .changes: ChangesColumn(browser: browser)
                 default: SkillListColumn(browser: browser)
                 }
@@ -70,6 +71,8 @@ struct MainWindow: View {
                     AgentPage(agent: agent, browser: browser).id(id)
                 } else if browser.shelf == .activity {
                     ActivityPage(browser: browser)
+                } else if browser.shelf == .sources {
+                    if let source = browser.sources.source { SourcePage(source: source, browser: browser) } else { Color("Page").ignoresSafeArea() }
                 } else if browser.showsGrid {
                     SkillGrid(browser: browser)
                 } else if !browser.picks.isEmpty {
@@ -126,6 +129,8 @@ struct MainWindow: View {
         .onChange(of: browser.page) { _, page in
             if page != nil { Task { await browser.readAnew() } }
         }
+        // It waits for the agents that the person chose, and never holds up the list.
+        .task(id: browser.library.hasList) { if browser.library.hasList { await browser.sources.keepLooking() } }
         .task {
             await browser.start()
             #if MEASURE

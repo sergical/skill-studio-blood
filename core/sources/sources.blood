@@ -145,7 +145,9 @@ pub fn key_of(source: str) -> str {
 /// Whether a person who types `word` means source `s`: by its name or address in any spelling, or a plugin by its name without the marketplace.
 pub fn Source.is_called(s: Source, word: str) -> bool {
     let key = key_of(no_at(word))
-    key == key_of(s.name) || (s.address is .Some(a) && key == key_of(a)) || (s.installer.has_plugins() && s.name.starts_with("${word}@"))
+    // A short name is a repo on GitHub, or one on the host that an installer's record means by it, which may not be known. A whole address says which, and then the name has no say.
+    let is_other = is_short(no_at(s.name)) && !is_short(no_at(word))
+    (key == key_of(s.name) && !is_other) || (s.address is .Some(a) && key == key_of(a)) || (s.installer.has_plugins() && s.name.starts_with("${word}@"))
 }
 
 /// Whether source `s` is the one at `address`, by its own address alone: `team/tools` may be a repo on GitHub and another one on GitLab.

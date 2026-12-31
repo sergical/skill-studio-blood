@@ -88,7 +88,9 @@ fn dotagents_rows(dir: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { dis
         let pin = if by < asked.len() { asked[by].pin.clone() } else { row.lookup_str("resolved_ref") ?? "" }
         // Older versions wrote `commit`.
         let commit = row.lookup_str("resolved_commit") ?? row.lookup_str("commit") ?? ""
-        out.push(Row { from: source, address: .Some(row.lookup_str("resolved_url") ?? address_of(source, dir, host)), skill: name.clone(), inside: some(inside), at: At { pin: some(pin), commit: some(commit), version: .None }, takes: .None, installed: .Some(true), tree: .None })
+        // The host that short names mean now may be another one than when this was installed, so without its address it is not known where it is from.
+        let address: Option<str> = if row.lookup_str("resolved_url") is .Some(url) { .Some(url) } else if is_short(source) { .None } else { .Some(address_of(source, dir, host)) }
+        out.push(Row { from: source, address, skill: name.clone(), inside: some(inside), at: At { pin: some(pin), commit: some(commit), version: .None }, takes: .None, installed: .Some(true), tree: .None })
     }
     for w in asked {
         if w.name != "*" && has.contains_str(w.name) { continue }

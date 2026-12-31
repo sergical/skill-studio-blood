@@ -16,6 +16,7 @@ struct Visit: Equatable {
     var need: Home.Item.ID?
     var lens: Month.Lens
     var day: Month.Day.ID?
+    var source: Source.ID?
     var page: Skill.ID?
     var pageY: CGFloat = 0
 }
@@ -106,7 +107,7 @@ final class Navigation {
 extension Browser {
     var visit: Visit {
         Visit(repo: library.repo, shelf: shelf, skill: chosen, skills: picks.isEmpty ? [] : selection, column: column, filters: filters, order: order,
-              grid: wantsGrid, change: change, need: home.chosen, lens: activity.lens, day: activity.day,
+              grid: wantsGrid, change: change, need: home.chosen, lens: activity.lens, day: activity.day, source: sources.chosen,
               page: shelf == .changes || (shelf.hasSkills && !showsGrid) ? chosen : nil)
     }
 
@@ -158,7 +159,7 @@ extension Browser {
                 resetPages()
             } else if next.shelf.hasSkills, let id = next.skill, library.skill(id) == nil, !next.skills.contains(where: { library.skill($0) != nil }) { continue }
             (shelf, filters, order, wantsGrid, column) = (next.shelf, available(next.filters), next.order, next.grid, next.column)
-            (change, home.chosen) = (next.change, next.need)
+            (change, home.chosen, sources.chosen) = (next.change, next.need, next.source)
             if !library.historyAgents.isEmpty {
                 var lens = next.lens
                 if let agent = lens.agent, !library.historyAgents.contains(agent) { lens.agent = nil }

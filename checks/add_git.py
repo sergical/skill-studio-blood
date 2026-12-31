@@ -187,6 +187,39 @@ def several():
     case("with one that is here and one that is not, what the program offers next links the first and adds the second", [e[:2] for e in ends] == [("Done", ["hammer", "saw"])] * 2, ends)
 
 
+def two_hosts():
+    """`team/kit` on GitHub for every folder and `team/kit` on GitLab in a repo, each with the skill `saw`. Both began with the same commit, as a fork does. What is asked of one, by its whole address, never touches the other."""
+    home = BASE / "hosts"; app = home / "app"; (home / ".codex").mkdir(parents=True); app.mkdir(); git(app, "init", "-q"); at = {}
+    for host, folder in (("github.com", "team/kit"), ("gitlab.com", "gitlab/team/kit")):
+        if host == "github.com": first = commit(BASE / folder, {"skills/saw/SKILL.md": text_of("saw", "Shared.\n")}); began = first; shutil.copytree(BASE / folder, BASE / "gitlab/team/kit")
+        commit(BASE / folder, {"skills/saw/SKILL.md": text_of("saw", f"Shared.\nNewer on {host}.\n")})
+        root = home / ".agents" if host == "github.com" else app; at[host] = root if root == app else home / ".agents"
+        write((app if root == app else home) / ".agents/skills/saw/SKILL.md", text_of("saw", "Shared.\n")); write(root / "agents.toml", 'version = 1\n[[skills]]\nname = "saw"\nsource = "team/kit"\n')
+        write(root / "agents.lock", f'version = 1\n[skills.saw]\nsource = "team/kit"\nresolved_url = "https://{host}/team/kit"\nresolved_path = "skills/saw"\nresolved_commit = "{first}"\n')
+    def do(*args): return json.loads(subprocess.run([PROGRAM, *args, "--json"], cwd=app, env={"HOME": str(home), "PATH": PATH, "TMPDIR": str(ROOM), **CLEAN, "GIT_CONFIG_GLOBAL": str(BASE / "gitconfig"), "SKILL_STUDIO_TRASH": "/usr/bin/false"}, capture_output=True, text=True, timeout=300).stdout)
+    def now(): both = {p: x for p, x in all_of(home).items() if "skill-studio-blood" not in p and ".git/" not in p}; return {h: {p: x for p, x in both.items() if p.startswith("app/") == (h == "gitlab.com")} for h in at}
+    known = [(s["address"], s["name"], s["repo"]) for s in do("sources")["data"]["sources"]]; ends = []
+    for host, more in (("github.com", []), ("gitlab.com", ["--here"])):
+        other = next(h for h in at if h != host)
+        for word in ("update", "remove"):
+            # As the window does it: the address from `sources`, a preview, and the words of its confirm.
+            was = now(); address = next(a for a, *_ in known if host in a); told = do(word, address, *more, "--preview"); a = do(*(told.get("confirm") or ["look"])); then = now(); do("undo"); back = now()
+            ends.append((word, host, a["end"], then[other] == was[other], then[host] != was[host], back == was, told["said"], a["said"]))
+    # When this fails: `is_called` in sources/sources.blood, and who asks it.
+    case("update and remove by a whole address change the skill from there and leave the one of another host with the same short name byte for byte", [e[2:6] for e in ends] == [("Done", True, True, True)] * 4, [known, ends])
+    # The one from GitLab becomes the person's own, and what is new for it still comes from GitLab.
+    was = all_of(home / ".agents/skills"); mine = do("own", "saw", "--here"); looked = [(s["installer"], s["address"], [k["state"] for k in s["skills"]]) for s in do("outdated", "saw")["data"]["sources"] if s["repo"]]; new = do("update", "saw", "--here")
+    # When this fails: `came_of` in app/own.blood, or `address_of` in sources/dotagents.blood.
+    case("a skill from GitLab that became the person's own is looked up and updated there, and not at the repo of that name on GitHub", (mine["end"], looked, new["end"], (app / ".agents/skills/saw/SKILL.md").read_text().endswith("Newer on gitlab.com.\n"), all_of(home / ".agents/skills") == was) == ("Done", [("skill-studio", "https://gitlab.com/team/kit", ["newer"])], "Done", True, True), [mine["said"], looked, new["said"], (home / ".agents/wants.toml").read_text()])
+    # Another repo has it from an old record without an address, and since then short names were made to mean GitLab.
+    app = home / "old"; app.mkdir(); git(app, "init", "-q"); write(app / ".agents/skills/saw/SKILL.md", text_of("saw", "Shared.\n")); write(app / "agents.toml", 'version = 1\ndefaultRepositorySource = "gitlab"\n[[skills]]\nname = "saw"\nsource = "team/kit"\n')
+    write(app / "agents.lock", f'version = 1\n[skills.saw]\nsource = "team/kit"\nresolved_path = "skills/saw"\nresolved_commit = "{began}"\n'); was = all_of(app)
+    looked = [(s["address"], s["commit"], [k["state"] for k in s["skills"]], s["why"]) for s in do("outdated", "saw")["data"]["sources"] if s["repo"]]; ends = [do(*x, "--here") for x in (("update", "saw"), ("update", "team/kit"), ("remove", "https://gitlab.com/team/kit"), ("remove", "https://github.com/team/kit"))]; kept = all_of(app) == was
+    mine = do("own", "saw", "--here"); notes = (home / ".agents/wants.toml").read_text(); gone = do("undo") and do("remove", "team/kit", "--here")
+    # When this fails: `address` in `dotagents_rows`, or `is_called` in sources/sources.blood.
+    case("a short name in a record without an address is of no known host: nothing is looked up or written by what short names mean now, and its name still removes it", kept and [x[0] for x in looked] == [None] and "not known on which host" in (looked[0][3] or "") and all(a["end"] == "Failed" for a in ends) and '"~/old"' not in notes and gone["end"] == "Done", [looked, [a["said"] for a in ends], mine, notes, gone["said"]])
+
+
 def whose(repo, first, last):
     """Whose word counts for a source, and whose skill a line in wants.toml is about. Each case has a home of its own."""
     def new(name): home = BASE / "whose" / name; (home / ".claude").mkdir(parents=True); return home
@@ -204,6 +237,11 @@ def whose(repo, first, last):
     a = do(home, "add", "team/tools", "drill"); b = do(home, "add", "team/tools", "saw", "--preview")
     # When this fails: `is_at` in sources/sources.blood, and where app/add.blood and app/offer.blood ask it.
     case("a source on GitLab does not vouch for the one of that name on GitHub", a["end"] == "Failed" and "No skill from team/tools is on this Mac yet" in a["said"] and [x["same_source"] for x in b["data"]["skills"][0]["here"]] == [False], [a, b["said"][:400]])
+    # GitHub has a repo of that name too, by the record of npx skills.
+    write(home / ".agents/skills/drill/SKILL.md", text_of("drill")); write(home / ".agents/.skill-lock.json", json.dumps({"version": 3, "skills": {"drill": {"source": "team/tools", "sourceType": "github", "sourceUrl": "https://github.com/team/tools.git", "skillPath": "skills/drill/SKILL.md", "installedAt": "2026-01-01T00:00:00.000Z", "updatedAt": "2026-01-01T00:00:00.000Z"}}}))
+    here = [do(home, "remove", f"https://{host}/team/tools", "--preview")["said"] for host in ("github.com", "gitlab.com")]
+    # When this fails: `is_called` in sources/sources.blood.
+    case("a whole address means the source there, and not the one of that name on another host", [("drill" in x, "saw" in x) for x in here] == [(True, False), (False, True)], here)
     home = new("large"); large = BASE / "acme/large"; write(large / "skills/wide/run.py", ""); os.truncate(large / "skills/wide/run.py", 17 << 20); large_at = {"skills/wide/SKILL.md": text_of("wide"), "skills/thin/SKILL.md": text_of("thin")}; git(large, "init", "-q", "-b", "main"); git(large, "config", "uploadpack.allowFilter", "true"); commit(large, large_at)
     do(home, "add", "acme/large", "thin", "--trust"); a, b = do(home, "add", "acme/large", "wide"), do(home, "add", "acme/large", "wide", "--preview")
     # When this fails: `doubts_of`.
@@ -759,14 +797,15 @@ with tempfile.TemporaryDirectory() as made:
     if "--real" in sys.argv: write(BASE / "gitconfig", ""); the_real_ones()
     else:
         with socket.create_server(("127.0.0.1", 0)) as s: PORT = s.getsockname()[1]
-        write(BASE / "gitconfig", f'[core]\n\tautocrlf = true\n[filter "lfs"]\n\tsmudge = touch {BASE}/ran && cat\n[url "git://127.0.0.1:{PORT}/"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = bob@example.org:\n[http]\n\tsslVerify = false\n')
+        write(BASE / "gitconfig", f'[core]\n\tautocrlf = true\n[filter "lfs"]\n\tsmudge = touch {BASE}/ran && cat\n[url "git://127.0.0.1:{PORT}/"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = bob@example.org:\n[url "git://127.0.0.1:{PORT}/gitlab/"]\n\tinsteadOf = https://gitlab.com/\n[http]\n\tsslVerify = false\n')
         daemon = subprocess.Popen(["git", "daemon", "--listen=127.0.0.1", f"--port={PORT}", f"--base-path={BASE}", "--export-all", "--reuseaddr"], env={"PATH": PATH, "HOME": str(BASE), **CLEAN}, stderr=subprocess.DEVNULL)
         silent = socket.create_server(("127.0.0.1", 0))
         try:
             if "--reported" in sys.argv: raise StopIteration(reported())
+            if "--hosts" in sys.argv: raise StopIteration(two_hosts())
             if "--update" in sys.argv: raise StopIteration((updated(), left_alone(), choices_hold(), whoever_counts(), by_others(), moved()))
             pool = concurrent.futures.ThreadPoolExecutor(1); bare = BASE / "bare"; bare.mkdir(); slow = None if "--quick" in sys.argv else pool.submit(ask, bare, f"http://127.0.0.1:{silent.getsockname()[1]}/kit")
-            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
+            repo, *commits = kit(); home, was = the_list(repo, *commits); one_skill(home, repo); several(); odd_ones(home); refused(home, slow); whose(repo, *commits[:2]); two_hosts(); updated(); left_alone(); choices_hold(); whoever_counts(); by_others(); moved(); added(repo, *commits[:2]); reported()
             # When this fails: `drop_scratch` and where it is called, or `is_from_git` in `main`.
             case("nothing is left of what was fetched, and the home folder is byte for byte the same, with its modes", not any(ROOM.iterdir()) and all_of(home) == was, [list(ROOM.iterdir()), {p for p in {**was, **all_of(home)} if was.get(p) != all_of(home).get(p)}])
         except StopIteration: pass
