@@ -170,11 +170,12 @@ After `remove pdf`, where pi's settings name a folder with an original in it, `d
 }
 ```
 
-and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { "sessions": 2, … } }`
+and in each row of `skills` a `record`: `{ "sources": ["owner/repo"], "used": { "sessions": 2, … }, "by_agent": [ … ] }`
 
 - **`record`** is only in `list` and `show`. A command that changes something leaves it out, because it did not look: a reader then keeps what it has.
 - **`record.sources`** are the names of the entries of [Sources](#sources) the copy comes from. It is empty for one made by hand, and null when that is not known.
 - **`record.used`** is what `uses` says of the skill of that name, in the shape it has [there](#uses), so all copies of one name have the same. **Null is not known, and never "not used"**: so it is too when a folder of an agent's logs was closed at the last count. With `--agent` only that agent's uses count.
+- **`record.by_agent`** is only in `list`, without `--agent`: `[{ "agent": "codex", "used": { "sessions": 1, … } }]`, one for each of `agents`. `used` is what `list --agent codex` has there, so null is not known. It is left out while `counted` is null. A reader that lets a person choose an agent needs no other question.
 - **`counted`** is the period of those numbers and the time of the last `uses` on this Mac, whose day is the last one. It is 30 days without `--days`. It is null when `uses` never ran here: then every `used` is null too, and `next` holds `uses`. It is null as well when the count is there and cannot be read: then `unread` has its file, and `next` does not hold `uses`.
 - **`watch`** is where a change can change this answer, but for its uses: at one of these paths, or anywhere below. They are what this look read, so a reader that follows them needs no rule about agents. A path may be a file, a folder or
   nothing yet, and stands by its real place too, as macOS names that one. One that is a link stands for the link alone: where it leads is not to be followed as a whole. The logs of agents, and what this program keeps for itself, are never among them. A reader takes the paths of each new answer, since they change with what is there.

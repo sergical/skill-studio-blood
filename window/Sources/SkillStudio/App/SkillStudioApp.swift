@@ -20,9 +20,26 @@ struct SkillStudioApp: App {
             CommandGroup(after: .textEditing) {
                 Button("Filter Skills") { browser.callFilter() }
                     .keyboardShortcut("f")
-                    .disabled([.home, .activity, .changes].contains(browser.shelf))
+                    .disabled(!browser.shelf.hasSkills)
+                Button("Clear Filters") { browser.filters = Filters() }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                    .disabled(!browser.shelf.hasSkills || !browser.filters.isOn)
             }
             CommandGroup(before: .sidebar) {
+                @Bindable var browser = browser
+                Group {
+                    Picker("Skills", selection: $browser.wantsGrid) {
+                        Text("As List").tag(false).keyboardShortcut("1", modifiers: [.command, .option])
+                        Text("As Grid").tag(true).keyboardShortcut("2", modifiers: [.command, .option])
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    .disabled(browser.shelf.agent != nil)
+                    Menu("Filter By") { FilterPickers(browser: browser) }
+                    SortPicker(browser: browser)
+                }
+                .disabled(!browser.shelf.hasSkills)
+                Divider()
                 Button("Back\(browser.wayBack.map { " to \($0.name)" } ?? "")") { browser.goBack() }
                     .keyboardShortcut("[")
                     .disabled(browser.wayBack == nil)
@@ -81,7 +98,7 @@ private struct ChangeCommands: Commands {
         }
         CommandMenu("Skill") {
             ForEach(Array(Want.choices.enumerated()), id: \.element) { at, want in
-                Button("\(want.title), for All Agents") { browser.press(want) }
+                Button("\(want.title), for \(browser.showsGrid ? browser.column.map(browser.library.name) ?? "All Agents" : "All Agents")") { browser.press(want) }
                     .keyboardShortcut(KeyEquivalent(Character("\(at + 1)")))
                     .disabled(isTyping == true || !browser.canPress(want))
             }

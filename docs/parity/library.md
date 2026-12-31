@@ -105,11 +105,11 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
 | **Home**: what needs me, updates, not used, weeks, most used, per agent | keep: *screen*. First is what needs me | done: what needs me, advice, most used, per agent. Newer versions come with step 31, weeks are in Activity | M |
-| **Skills**: search, filters, sort, many selected, arrow keys, fix button on the row | keep: *screen* | missing | M |
+| **Skills**: search, filters, sort, many selected, arrow keys, fix button on the row | keep: *screen* | partly: search, filters, sort, arrow keys. Many selected and the fix button come with step 37 | M |
 | **Skill**: the page of one skill, with changes from there | keep: *screen* | partly: data only | M |
-| **Coverage grid**: skills by agents | keep: a second view of Skills, same data | partly: data only | S |
+| **Coverage grid**: skills by agents | keep: a second view of Skills, same data | done | S |
 | **What it sees**: one agent, its list, the limit | keep: *screen*, reached from the agent's name | partly: data only | S |
-| **Plugins page** | merge into Skills as a source filter | partly: data only | S |
+| **Plugins page** | merge into Skills as a source filter | partly: the filter is there; a plugin on or off comes with step 37 | S |
 | **Command palette** (⌘K): jump to skill, agent, action | keep, last | missing | S |
 | **Refreshes when files change** (`watch`) | keep the result, not the machine: look again on focus and on a file event | missing | S |
 | **First run**: found agents, empty state, blocked folder | keep: *screen* | missing | S |

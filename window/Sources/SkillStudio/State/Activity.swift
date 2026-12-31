@@ -3,8 +3,7 @@ import Observation
 
 /// How often skills were used in the last 30 days, and which of it the person looks at.
 ///
-/// The program counts, and only when it is asked: when this screen is opened, when the person comes back to the window or a new day begins while it is
-/// open, and once after the start while no agent is known to have a history, so that the sidebar can tell whether there is something to show.
+/// The program counts, and only when it is asked. This is the one place that asks it.
 @Observable
 final class Activity {
     private let library: Library
@@ -21,10 +20,8 @@ final class Activity {
     /// Of the chosen day, or of all.
     private(set) var tally = Month.Tally()
     private var counting: Task<Void, Never>?
-    /// Whether the count that runs may miss what was asked for since it began.
-    private var isDue = false
-    /// Whether only Home or the page of an agent waits for the count that runs.
-    private var isForHome = false
+    /// How often numbers were asked for.
+    private var asked = 0
 
     var lens = Month.Lens() { didSet { if lens != oldValue { group() } } }
     /// Nothing for all 30 days.
@@ -55,33 +52,29 @@ final class Activity {
     /// Those of which nothing is known, of the agents that are looked at.
     var unheard: [Uses.Heard] { heard.filter { ($0.why != nil) && (lens.agent == nil || lens.agent == $0.id) } }
 
-    /// Counts what is new. There is one count at a time, and who asks meanwhile waits for that one. With `again` one more follows it, however often that was asked.
-    func count(again: Bool = false, forHome: Bool = false) async {
-        // One that was stopped has no numbers for who asks now.
-        while let counting, counting.isCancelled { await counting.value }
-        isForHome = forHome && (isForHome || !isCounting)
-        if again { askAgain() }
+    /// Brings numbers from after this call. There is one count at a time, and one that has begun before the call is followed by one more, for all who asked meanwhile.
+    /// None is stopped, whoever asked for it and wherever they went: the next one would have to begin again.
+    func count() async {
+        asked += 1
         let count = counting ?? Task {
-            repeat {
-                isDue = false
+            var answered = 0
+            while answered != asked {
+                answered = asked
                 do throws(Trouble) {
                     told = try await library.count()
                     trouble = nil
                     group()
                     sum()
-                } catch { if !Task.isCancelled { trouble = error } }
-            } while isDue && !Task.isCancelled
+                } catch { trouble = error }
+            }
             counting = nil
         }
         counting = count
         await count.value
     }
 
-    /// One more count follows the one that runs, if one does.
-    func askAgain() { if isCounting { isDue = true } }
-
-    /// Stops the count that runs, if nothing but Home or the page of an agent waits for it.
-    func leaveHome() { if isForHome { counting?.cancel() } }
+    /// Returns when nothing is counted.
+    func counted() async { await counting?.value }
 
     /// Goes some days on in the calendar, as the arrow keys do. The first press chooses the last day.
     func step(_ by: Int) {

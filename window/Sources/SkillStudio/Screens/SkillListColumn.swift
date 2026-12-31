@@ -1,8 +1,10 @@
 import SwiftUI
 
+/// The search, the filters and the rows. Beside the grid, which has the rows, what was said about its chosen cell.
 struct SkillListColumn: View {
     @Bindable var browser: Browser
     @FocusState private var focus: Part?
+    @State private var hasFilters = false
 
     private enum Part { case filter, list }
 
@@ -12,29 +14,65 @@ struct SkillListColumn: View {
         let shown = browser.shown
         // Two copies of one name look alike, so each tells its folder.
         let counts = Dictionary(shown.map { ($0.name, 1) }, uniquingKeysWith: +)
-        ScrollViewReader { scroll in
-            List(shown, selection: $browser.chosen) { skill in
-                SkillRow(
-                    skill: skill, shown: library.shown(skill.all, of: skill.id), loads: skill.each.map(library.loads), hasTwin: counts[skill.name] != 1)
-                    .listRowSeparator(.hidden)
-            }
-            .scrollContentBackground(.hidden)
-            .accessibilityLabel("Skills")
-            .focused($focus, equals: .list)
-            .onChange(of: browser.chosen) { _, chosen in
-                if focus == .filter, let chosen { scroll.scrollTo(chosen) }
+        Group {
+            if browser.showsGrid {
+                GridSide(browser: browser)
+            } else {
+                ScrollViewReader { scroll in
+                    List(shown, selection: $browser.chosen) { skill in
+                        SkillRow(
+                            skill: skill, shown: library.shown(skill.all, of: skill.id), loads: skill.each.map(library.loads), hasTwin: counts[skill.name] != 1,
+                            used: browser.order.words(skill, by: browser.agent))
+                            .listRowSeparator(.hidden)
+                    }
+                    .scrollContentBackground(.hidden)
+                    .accessibilityLabel("Skills")
+                    .focused($focus, equals: .list)
+                    // Back from the grid.
+                    .onAppear {
+                        focus = .list
+                        show(browser.chosen, scroll)
+                    }
+                    .onChange(of: browser.chosen) { _, chosen in
+                        if focus == .filter { show(chosen, scroll) }
+                    }
+                    .onChange(of: browser.filters) { show(browser.chosen, scroll) }
+                    .onChange(of: browser.order) { show(browser.shown.first?.id, scroll) }
+                }
+                .overlay { if shown.isEmpty { NoSkills(browser: browser) } }
             }
         }
         .background(Color("Page"))
-        .overlay { if shown.isEmpty { empty } }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 8) {
-                FilterField(words: $browser.filter)
-                    .focused($focus, equals: .filter)
-                    .onKeyPress(.downArrow) { step(1) }
-                    .onKeyPress(.upArrow) { step(-1) }
-                    .onKeyPress(.escape) { leaveFilter() }
-                    .onSubmit { focus = .list }
+                HStack(spacing: 6) {
+                    FilterField(words: $browser.filter)
+                        .focused($focus, equals: .filter)
+                        .onKeyPress(.downArrow) { step(1) }
+                        .onKeyPress(.upArrow) { step(-1) }
+                        .onKeyPress(.escape) { leaveFilter() }
+                        .onSubmit { leave() }
+                    if !browser.showsGrid {
+                        Button("Filter and sort", systemImage: "line.3.horizontal.decrease.circle\(browser.filters.hasMore ? ".fill" : "")") { hasFilters = true }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .imageScale(.large)
+                            .help("Filter and sort")
+                            .popover(isPresented: $hasFilters, arrowEdge: .bottom) {
+                                Form {
+                                    FilterPickers(browser: browser)
+                                    SortPicker(browser: browser)
+                                }
+                                .padding(16)
+                                .frame(width: 300)
+                            }
+                    }
+                }
+                if browser.filters.hasMore { FiltersOn(browser: browser) }
+                if browser.filters.hasProblem, let trouble = browser.problemTrouble {
+                    TroubleBar(words: "\(trouble.words)\(browser.problems == nil ? "" : " This is what was known before.")", browser: browser) { await browser.askProblems() }
+                }
+                if browser.order != .name || browser.filters.isUnused, let said = browser.activity.said { TroubleBar(words: said, browser: browser) { await browser.lookAgain() } }
                 ListTrouble(browser: browser)
                 let blocked = library.unread.filter(\.privacy)
                 if let first = blocked.first {
@@ -55,6 +93,27 @@ struct SkillListColumn: View {
         .focusedSceneValue(\.isTyping, focus == .filter)
         .onChange(of: browser.filterCalls) { focus = .filter }
         .onChange(of: library.hasList, initial: true) { focus = .list }
+        .toolbar {
+            if browser.shelf.agent == nil {
+                Picker("Show skills as", selection: $browser.wantsGrid) {
+                    Label("List", systemImage: "list.bullet").tag(false)
+                    Label("Grid of skills by agents", systemImage: "tablecells").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelStyle(.iconOnly)
+                .help("A list with the page of one skill, or a grid of all skills by agents")
+            }
+        }
+    }
+
+    /// Gives the keyboard to the rows, wherever they are.
+    private func leave() {
+        if browser.showsGrid { browser.callRows() } else { focus = .list }
+    }
+
+    /// Brings a row in sight, once the rows are those of now: before that it would go to where the row was. An optional is not the same ID to `scrollTo`.
+    private func show(_ skill: Skill.ID?, _ scroll: ScrollViewProxy) {
+        if let skill { Task { scroll.scrollTo(skill) } }
     }
 
     private var title: String {
@@ -66,18 +125,6 @@ struct SkillListColumn: View {
         }
     }
 
-    @ViewBuilder private var empty: some View {
-        if !library.hasList {
-            NoListYet(browser: browser)
-        } else if !browser.filter.isEmpty {
-            ContentUnavailableView.search(text: browser.filter)
-        } else if case .want = browser.shelf, library.knowsNothing {
-            ContentUnavailableView("Not known at the moment", systemImage: "questionmark")
-        } else {
-            ContentUnavailableView(browser.isShort(browser.shelf) ? "No skills here that could be read" : "No skills here", systemImage: "square.stack.3d.up")
-        }
-    }
-
     private func step(_ by: Int) -> KeyPress.Result {
         browser.step(by)
         return .handled
@@ -85,7 +132,7 @@ struct SkillListColumn: View {
 
     /// The first Escape clears the words, the next one goes back to the list.
     private func leaveFilter() -> KeyPress.Result {
-        if browser.filter.isEmpty { focus = .list } else { browser.filter = "" }
+        if browser.filter.isEmpty { leave() } else { browser.filter = "" }
         return .handled
     }
 }
@@ -96,6 +143,8 @@ private struct SkillRow: View {
     /// For each agent. Nothing where that is not known.
     let loads: [Bool?]
     let hasTwin: Bool
+    /// Its uses or its last use, when the rows are sorted by them.
+    let used: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -107,6 +156,7 @@ private struct SkillRow: View {
                     Image(systemName: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
                         .accessibilityLabel("some agents cannot load it")
                 }
+                if let used { Text(used).font(.caption).monospacedDigit().foregroundStyle(.secondary) }
                 if let mark { Text(mark.short).font(.caption).foregroundStyle(.secondary).accessibilityLabel(mark.full) }
             }
             Text(skill.about.isEmpty ? "No description" : skill.about).font(.callout).foregroundStyle(.secondary).lineLimit(1)

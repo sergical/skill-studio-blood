@@ -44,7 +44,7 @@ fn of_plugins(a: Look, mut from: sources.Origins) -> Vec<answer.Skill> needs { d
 fn record_of(from: sources.Origins, count: Option<(answer.Counted, Map<str, Option<answer.Count>>)>, s: answer.Skill) -> answer.Record {
     let of = from.of_skill(s.path, "")
     let used: Option<answer.Count> = if count is .Some((_, uses)) { uses.lookup_str(s.name) ?? .None } else { .None }
-    answer.Record { sources: if !of.not_known.is_empty() { .None } else { .Some(of.sources.map { x => x.name.clone() }) }, used }
+    answer.Record { sources: if !of.not_known.is_empty() { .None } else { .Some(of.sources.map { x => x.name.clone() }) }, used, by_agent: .None }
 }
 
 /// All that `list` and `show` could not read, and that may hide a skill, a state, a source or a use.
@@ -81,7 +81,14 @@ fn part_of(q: Asker, folder: str, own: bool) -> Part needs { disk.Read, std.sys.
         all.retain { u => names.contains_str(u.skill) }
     }
     let count = last_count(a, q.machine, all, asked.period.days, who.find_index { g => g.key == asked.agent }, brought)?
-    for s in mut rows { s.record = .Some(record_of(from, count, s)) }
+    // A reader of the JSON can then show the uses by any agent without another question.
+    let by: Vec<(str, Map<str, Option<answer.Count>>)> = []
+    if asked.json && asked.agent.is_empty() { for i in 0..who.len() { if last_count(a, q.machine, all, asked.period.days, .Some(i), brought)? is .Some((_, uses)) { by.push((who[i].key.clone(), uses)) } } }
+    for s in mut rows {
+        let of = record_of(from, count, s)
+        if !by.is_empty() { of.by_agent = .Some(by.map { x => answer.By { agent: x.0.clone(), used: x.1.lookup_str(s.name) ?? .None } }) }
+        s.record = .Some(of)
+    }
     let named = from.sources.filter { s => s.is_called(asked.source) }.map { s => s.name.clone() }
     let not = not_read(a, from)
     Part { a, rows, theirs, named, lost: not, count: if count is .Some((c, _)) { .Some(c) } else { .None } }

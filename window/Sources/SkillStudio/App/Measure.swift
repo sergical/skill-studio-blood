@@ -33,6 +33,7 @@
                 typed.append(turns.max() ?? 0)
             }
             report("each key in the filter", typed)
+            await grid(browser)
             var steps: [Double] = []
             for _ in 0..<40 {
                 turns = []
@@ -50,12 +51,58 @@
             quit()
         }
 
+        private static func grid(_ browser: Browser) async {
+            func busy(_ wait: Int = 250, _ change: () -> Void) async -> Double {
+                turns = []
+                change()
+                try? await Task.sleep(for: .milliseconds(wait))
+                return turns.max() ?? 0
+            }
+            report("open the grid of \(browser.shown.count) skills by \(browser.library.agents.count) agents", [await busy(600) { browser.wantsGrid = true }])
+            report("open it again", [await busy(600) { browser.wantsGrid = false }, await busy(600) { browser.wantsGrid = true }].suffix(1))
+            report("scroll the grid", await scroll())
+            var typed: [Double] = []
+            for words in ["c", "co", "con", "cont", "con", "co", "c", "", "f", "fi", "fix", "fix l", "fix", "fi", "f", ""] { typed.append(await busy(120) { browser.filter = words }) }
+            report("each key in the filter over the grid", typed)
+            var steps: [Double] = []
+            for _ in 0..<20 { steps.append(await busy(60) { browser.step(1) }) }
+            for by in [1, 1, 1, -1, -1, -1] { steps.append(await busy(60) { browser.stepColumn(by) }) }
+            report("each arrow key in the grid", steps)
+            var other: [Double] = []
+            for change in [{ browser.order = .uses }, { browser.filters.isUnused = true }, { browser.filters.agent = "codex" }, { browser.order = .name }, { browser.filters = Filters() }] { other.append(await busy(250, change)) }
+            report("each filter and order in the grid", other)
+            await comeBack(browser)
+            browser.wantsGrid = false
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+
+        /// The person comes back from another app, with the grid scrolled down and sorted by uses: all is read again.
+        private static func comeBack(_ browser: Browser) async {
+            browser.order = .uses
+            _ = await scroll()
+            let list = scrollViews(NSApp.windows.first?.contentView).max(by: { height($0) < height($1) })
+            let before = (browser.chosen, list?.contentView.bounds.origin)
+            var (all, busy): ([Double], [Double]) = ([], [])
+            for _ in 0..<3 {
+                // Not again within three seconds.
+                try? await Task.sleep(for: .milliseconds(3100))
+                turns = []
+                let start = ContinuousClock.now
+                await browser.comeBack()
+                all.append((ContinuousClock.now - start) / .milliseconds(1))
+                try? await Task.sleep(for: .milliseconds(300))
+                busy.append(turns.max() ?? 0)
+            }
+            print("come back to the grid: all read again in \(all.map { Int($0) }) ms, choice and rows in place: \(before == (browser.chosen, list?.contentView.bounds.origin))")
+            report("come back to the grid", busy)
+        }
+
         /// From the press in the sidebar until advice and problems are those of now.
         private static func home(_ browser: Browser) async {
             turns = []
             let start = ContinuousClock.now
             browser.shelf = .home
-            await browser.home.read(counting: true)
+            await browser.readAnew()
             let read = (ContinuousClock.now - start) / .milliseconds(1)
             try? await Task.sleep(for: .milliseconds(150))
             print("Home: \(browser.home.needs.count) problems and \(browser.home.advice.count) advices read in \(read) ms, longest turn with drawing \(turns.max() ?? 0) ms")

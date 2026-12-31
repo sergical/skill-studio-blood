@@ -109,8 +109,8 @@ final class Home {
 
     private let library: Library
     private let history: History
-    /// Counts what is new of the uses, which advice goes by.
-    private let count: () async -> Void
+    /// Returns when no count of the uses runs, which advice goes by.
+    private let counted: () async -> Void
 
     private(set) var problems: [Problem] = []
     private(set) var advised: Advised?
@@ -139,14 +139,12 @@ final class Home {
     private var knownAll: [Int] = []
     private var now: [Int] { [library.moment.changes, library.moment.looks, calls] }
     private var calls = 0
-    /// Whether uses are to be counted, or a count was asked for whose end was not waited for.
-    private var isCountDue = false
     private var reading: Task<Void, Never>?
     /// Gives up the question that has no answer yet.
     private var giveUp: () -> Void = {}
 
-    init(library: Library, history: History, count: @escaping () async -> Void) {
-        (self.library, self.history, self.count) = (library, history, count)
+    init(library: Library, history: History, counted: @escaping () async -> Void) {
+        (self.library, self.history, self.counted) = (library, history, counted)
     }
 
     /// What did not finish comes first, and then the problems.
@@ -180,9 +178,8 @@ final class Home {
     /// What the program says of that for one agent.
     func fullness(of agent: Agent.ID) -> Problem? { problems.first { $0.kind == "list" && $0.agents.contains(agent) } }
 
-    /// Reads all as it is after this call, also when uses are to be counted first. The problems do not wait for that count, which can take minutes the first time.
-    func read(counting: Bool = false) async {
-        if counting { isCountDue = true }
+    /// Reads all as it is after this call. Only the advice waits for a count that runs, which can take minutes the first time.
+    func read() async {
         calls += 1
         giveUp()
         let task = reading ?? Task {
@@ -212,15 +209,10 @@ final class Home {
             case .failure(.refused(let why)): room = Room(agent: agent, limit: nil, said: why, next: [])
             case .failure(let error): trouble = error
             }
-            // A count can take minutes, and none of it goes into the limit.
-            if trouble == nil { knownAll = asked }
-        }
-        if isCountDue {
-            await counted()
-            guard asked == now else { return }
-            isCountDue = false
         }
         if page == .all, trouble == nil {
+            await waitForCount()
+            guard asked == now else { return }
             let answer = await ask { () async throws(Trouble) in try await self.library.advice() }
             guard asked == now, !library.isBusy else { return }
             switch answer {
@@ -231,8 +223,8 @@ final class Home {
         knownAll = asked
     }
 
-    /// Returns when the uses are counted, or when nobody here waits for that any more. The count is not only for this page.
-    private func counted() async {
+    /// Returns when the uses are counted, or when nobody here waits for that any more. The count goes on, as it is not only for this page.
+    private func waitForCount() async {
         await withCheckedContinuation { waiting in
             var waiting: CheckedContinuation<Void, Never>? = waiting
             func end() {
@@ -241,7 +233,7 @@ final class Home {
             }
             giveUp = end
             Task {
-                await count()
+                await counted()
                 end()
             }
         }
