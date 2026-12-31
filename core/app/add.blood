@@ -170,7 +170,7 @@ fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.
 
 /// A skill of a git repo that was fetched and may be put in place: its name, where it came from, `doubts`, why a person has to say that they trust it, and `trusted`, that they said so. `warned` is what there is to say about its scripts, and
 /// `asked` the words that add it.
-struct Brought { folder: str, name: str, address: str, came: wants.Came, doubts: Vec<answer.Doubt>, warned: str, trusted: bool, asked: Vec<str> }
+struct Brought { folder: str, name: str, address: str, came: wants.Came, doubts: Vec<answer.Doubt>, warned: str, trusted: bool, shared: bool, asked: Vec<str> }
 
 /// Why it takes a person's word to put a skill of the source at `address` on this Mac. A source is known once a skill of it is there by the person's own records: Skill Studio's, or an installer's in the home folder. What the records in a repo
 /// say was written by whoever made that repo. `scripts` is `None` when they are not looked at yet.
@@ -248,7 +248,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
     let there = !change.nothing(at)
     let same = there && (lies == from || (disk.whole(lies, disk.litter()) ?? "") == holds)
     // What Skill Studio got from this source is known by its record too, whatever `set` wrote into its files since.
-    if by is .Some(b) && there && !same && sources.read(a.facts, a.agents, r.state).sources.find({ s => s.installer is .SkillStudio && (s.repo is .Some(_)) == here && s.is_at(b.address) }) is .Some(s) && (s.skills ?? []).find({ k => k.name == name }) is .Some(k) {
+    if by is .Some(b) && !b.shared && there && !same && sources.read(a.facts, a.agents, r.state).sources.find({ s => s.installer is .SkillStudio && (s.repo is .Some(_)) == here && s.is_at(b.address) }) is .Some(s) && (s.skills ?? []).find({ k => k.name == name }) is .Some(k) {
         same = k.at.commit == .Some(b.came.at.clone()) && k.inside == .Some(b.came.path.clone())
         if !same {
             let no = "${name} is here already, from ${b.came.from} at commit ${short_commit(k.at.commit ?? "")}, and the one you ask for is at commit ${short_commit(b.came.at)}"
@@ -297,7 +297,7 @@ fn place(r: Run, id: str, command: str, from: str, here: bool, by: Option<Brough
         let out = answer.done("${command} would put ${name} at ${place}.${more} Nothing was changed.${also_hidden(r, c)}", unchanged(seen, []))
         if by is .Some(b) {
             let (args, ask) = (b.asked.clone(), !there && !b.doubts.is_empty())
-            if ask { args.push("--trust") }
+            if ask && !b.shared { args.push("--trust") }
             out.next.push(answer.Next { say: if there { "To make the link" } else { "To add it${if ask { ", when you trust it" } else { "" }}" }, args })
         }
         return with_reach(r, a, c, out)?

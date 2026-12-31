@@ -136,3 +136,15 @@ pub fn Shelf.lay(s: Shelf, paths: Vec<str>, to: str) needs { tools.Tools, std.sy
 
 /// The hash git has for the folder `inside` of the source.
 pub fn Shelf.tree(s: Shelf, inside: str) -> str needs { tools.Tools } fails { Unknown } { s.repo.told(["rev-parse", "--verify", "${s.commit}:${if inside == "." { "" } else { inside }}"])?.trim().clone() }
+
+/// Locate a shared skill by the tree itself. Even a skill the list leaves
+/// out can be installed by folder, and its path need not be shared.
+pub fn Shelf.shared(s: Shelf, hash: str) -> Option<str> needs { tools.Tools } fails { Unknown } {
+    if s.skills.contains(".") && s.tree(".")? == hash { return .Some(".") }
+    let prefix = "040000 tree ${hash}\t"
+    for row in s.repo.told(["ls-tree", "-r", "-d", "-z", "--full-tree", s.commit.clone()])?.split("\0") {
+        let dir = std.text.strip_prefix(row, prefix) ?? { continue }
+        if s.skills.contains(dir) || s.left_out.contains(dir) { return .Some(dir) }
+    }
+    .None
+}

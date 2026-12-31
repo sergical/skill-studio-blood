@@ -164,7 +164,7 @@ fn led_to(b: Brought, all: Vec<Entry>, found: Vec<answer.Origin>, room: str) -> 
 
 /// A skill to bring to another commit. `spot` is its folder with what that held before anything was asked, and `files` where the new ones lie, or empty when they are the same. `of` is the source whose record names it as `skill`, and `says` what
 /// that record has to say then. `with` are the skills that move with it, see `Source.together`, and `asked` is false for one that came by that alone. `copies` is how many folders have the skill, and `owners` how many records name this one. `unsure` is why it stays after all when `files` turn out to be others than those here, and what to do then. `ways` are what a person can do when no agent can load the merged one.
-struct Fresh { spot: change.Edit, files: str, of: sources.Source, skill: sources.Skill, says: Vec<sources.Say>, with: Vec<str>, asked: bool, copies: u64, owners: u64, shown: answer.Update, unsure: Option<(answer.Left, Vec<answer.Next>)> = .None, ways: Vec<answer.Next> = [] }
+struct Fresh { spot: change.Edit, tree: str, files: str, of: sources.Source, skill: sources.Skill, says: Vec<sources.Say>, with: Vec<str>, asked: bool, copies: u64, owners: u64, shown: answer.Update, unsure: Option<(answer.Left, Vec<answer.Next>)> = .None, ways: Vec<answer.Next> = [] }
 
 /// One folder of a skill that may be updated, before it is read: see `Fresh`.
 struct Go { k: answer.Aged, spot: change.Edit, skill: sources.Skill, with: Vec<str>, asked: bool, copies: u64 }
@@ -292,13 +292,14 @@ fn read_new(r: Run, asked: Asked, a: Look, from: sources.Origins, o: answer.Orig
             continue
         }
         let anew = anew_by(k.name, words_for(answer.ReadAt { name: o.name.clone(), address: address.clone(), pin: if asked.pin.is_empty() { .None } else { pin.clone() }, commit: "", inside: "" }, inside, here, k.name), here)
+        let tree = new.tree(inside)?
         // For a skill that is the whole source `npx skills` writes the commit.
-        let says = match of.moves(g.skill, sources.Moved { commit: to.clone(), pin: pin.clone(), tree: if inside == "." { to.clone() } else { new.tree(inside)? }, files: its.clone(), source: source.clone() })? {
+        let says = match of.moves(g.skill, sources.Moved { commit: to.clone(), pin: pin.clone(), tree: if inside == "." { to.clone() } else { tree.clone() }, files: its.clone(), source: source.clone() })? {
             .Ok(all) => all
             .Err(why) => { out.left.push(answer.Left { why: unwritten_for(r, o, k.name, of.records, why, moves), ..left.clone() }); if moves { out.next.append_cloned(anew) }; continue }
         }
         let owners = from.sources.filter({ s => (s.skills ?? []).any { x => x.installed == .Some(true) && (x.folders ?? []).contains(shown.id) && !s.is_original(x) } }).len()
-        let fresh = Fresh { spot: spot.clone(), files: "", of: of.clone(), skill: g.skill.clone(), says, with: g.with.clone(), asked: g.asked, copies: g.copies, owners, shown: shown.clone() }
+        let fresh = Fresh { spot: spot.clone(), tree, files: "", of: of.clone(), skill: g.skill.clone(), says, with: g.with.clone(), asked: g.asked, copies: g.copies, owners, shown: shown.clone() }
         let same = k.state == .Some(.Same)
         if same && !moves && !original { if to == was && pin == o.pin { out.same.push(k.name.clone()) } else { out.fresh.push(fresh) }; continue }
         for i in fetch.below(new.all, inside) { if o.installer.leaves_out().contains(std.path.file_name(i.path) ?? "") { std.sys.Fs.remove(std.path.join(its, i.path))? } }
@@ -740,6 +741,7 @@ fn update(r: Run, id: str, news: News, room: str) -> answer.Answer<answer.Change
     let hold: Vec<change.Hope> = []
     for i in 0..a.agents.len() { for u in all { if state_of(a, i, u.id) is .Some(_) && state_of(after, i, u.id) is .Some(_) { hold.push(change.Hope { agent: a.agents[i].key.clone(), folder: u.id.clone(), named: u.name.clone(), want: .None, vias: [], spelled: [], repo: "", line: "" }) } } }
     let c = change.new(asked, r.home, news.base, edits, hold)
+    c.upstream = told.map { f => change.Upstream { folder: f.shown.id.clone(), commit: f.shown.to.clone(), tree: f.tree.clone() } }
     c.counted = r.who.map { g => g.key.clone() }
     c.about.append_cloned(names)
     let vain = in_vain(a, after, c)

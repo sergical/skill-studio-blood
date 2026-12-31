@@ -1,0 +1,160 @@
+/// Export copies installed skills. It owns neither the result nor the original,
+/// so it makes no change in history, the installers' records or the skills.
+namespace app
+
+struct PackFile { path: str, bytes: std.bytes.Bytes, mode: u32 }
+struct Pack { files: Vec<PackFile>, total: u64 }
+
+const PACK_FILE: u64 = 16 * 1024 * 1024
+
+/// Follow internal links into plain files so the pack stands alone. A link
+/// cannot bring in git's private files, leave the skill, or revisit a parent.
+fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str>) -> str needs { disk.Read, std.sys.Fs } fails { std.sys.IoError } {
+    if parents.contains(dir) { return "A link leads back into ${dir}." }
+    let chain = parents.clone()
+    chain.push(dir.clone())
+    let entries = disk.Read.list(dir)?
+    entries.sort_by { a, b => std.text.cmp(a.name, b.name) }
+    for e in entries {
+        if disk.litter().any({ n => std.text.lower(n) == std.text.lower(e.name) }) { continue }
+        let (source, to) = (std.path.join(dir, e.name), std.path.join(into, e.name))
+        let real = disk.Read.resolve(source) catch { std.sys.IoError { kind, .. } => return "Cannot resolve ${source} (${kind}). Check for a broken link or a loop." }
+        if !within(real, root) || std.text.lower(real[root.len()..]).split("/").contains(".git") { return "A link at ${source} leads outside the skill or into .git. Put the file itself there before exporting." }
+        let st = disk.Read.stat(real) catch { std.sys.IoError { kind, .. } => return "Cannot read ${source} (${kind}). Check the file or its link target." }
+        if st.kind is .Dir {
+            let why = collect_pack(mut pack, root, real, to, chain)?
+            if !why.is_empty() { return why }
+            continue
+        }
+        if !(st.kind is .File) { return "${source} is not a regular file." }
+        if st.len > PACK_FILE { return "${source} is larger than 16 MB." }
+        if pack.files.len() >= 10000 || pack.total + st.len > 256 * 1024 * 1024 { return "The pack would exceed 10,000 files or 256 MB. Export fewer skills together." }
+        let bytes = disk.pack_bytes(real, st.len)?
+        if bytes.len() != st.len || disk.Read.resolve(source)? != real || disk.Read.stat(real)?.file_id() != st.file_id() { return "${source} changed during export. Try again." }
+        pack.total += bytes.len()
+        pack.files.push(PackFile { path: to, bytes, mode: if st.mode & 0o111 != 0 { 0o755u32 } else { 0o644u32 } })
+    }
+    ""
+}
+
+/// Where the pack may go. An empty folder is still somebody's folder. Keep
+/// its identity, including when the command runs inside it.
+fn pack_target(path: str) -> Result<Option<std.sys.FileId>, str> needs { disk.Read } fails { std.sys.IoError } {
+    let st = disk.Read.stat(path) catch { std.sys.IoError { kind, .. } => if kind is .NotFound { return .Ok(.None) } else { fail std.sys.io(kind, path) } }
+    if !(st.kind is .Dir) || !disk.Read.list(path)?.is_empty() { return .Err("Choose a new or empty folder. ${path} is a file, a link or a folder that already holds something.") }
+    let .Some(id) = st.file_id() else { return .Err("Cannot identify the folder ${path}.") }
+    .Ok(.Some(id))
+}
+
+/// Write privately on the destination disk, then publish the whole folder
+/// when new, or its two entries when the person gave us an empty one.
+fn publish_pack(path: str, was: Option<std.sys.FileId>, pack: Pack) -> Option<answer.Answer<answer.Exported>> needs { disk.Read, disk.Change, std.sys.Fs, std.sys.FsSys, change.Stop } fails { std.sys.IoError } {
+    let room = disk.scratch(std.path.parent(path) ?? "/")?
+    defer { let _ = disk.drop_scratch(room) }
+    let stage = std.path.join(room, "pack")
+    for f in pack.files {
+        if change.Stop.asked() { return .Some(answer.refused(.Failed, "Export stopped. Nothing was written to ${path}.")) }
+        disk.Change.stage(std.path.join(stage, f.path), f.bytes, "", f.mode)?
+    }
+    if pack_target(path)? != .Ok(was) { return .Some(answer.refused(.Failed, "${path} changed while the skills were being copied. Choose a new or empty folder.")) }
+    if was is .None {
+        disk.publish_new(stage, path)?
+    } else {
+        disk.publish_new(std.path.join(stage, "skills"), std.path.join(path, "skills"))?
+        disk.publish_new(std.path.join(stage, "README.md"), std.path.join(path, "README.md")) catch { std.sys.IoError { kind, .. } => return .Some(answer.refused(.Partial, "The skills are in ${path}/skills, but README.md could not be added (${kind}).")) }
+    }
+    .None
+}
+
+/// The folder of a linked skill can be outside every discovery folder.
+/// Plugins bring their own folders, which the ordinary scan does not list.
+fn live_folder(f: facts.Facts, from: sources.Origins, given: str, path: str) -> bool needs { disk.Read } {
+    f.places.any({ p => within(given, p.path) || change.meets(path, p.real) }) ||
+        // A missing link target inside the pack would become live on export.
+        f.linked_dirs.any({ dir => change.meets(path, dir) }) || f.skills.any({ k => within(path, k.folder) }) ||
+        from.sources.any({ s => s.installer.has_plugins() && ((s.folder is .Some(dir) && change.meets(path, dir)) || (s.skills ?? []).any { k => (k.folders ?? []).any { dir => within(path, dir) } }) })
+}
+
+/// A pack must not install itself, even for an agent left out of the
+/// selection. Its skills/ may create a discovery folder that does not yet
+/// exist, including in another project.
+fn live_pack(r: Run, a: Look, from: sources.Origins, given: str, path: str) -> bool needs { disk.Read } {
+    let skills = [std.text.lower("${given}/skills/"), std.text.lower("${path}/skills/")]
+    for g in r.all {
+        if g.folders().any({ dir => within(given, dir) || change.meets(path, dir) }) { return true }
+        if g.project_reads.any({ rel => skills.any { p => p.contains("/${rel}/") } }) { return true }
+    }
+    if r.hidden.is_empty() && a.facts.folder == r.folder { return live_folder(a.facts, from, given, path) }
+    let f = scan.read_now(r.home, r.folder, r.all)
+    live_folder(f, sources.plugins(f, r.all), given, path)
+}
+
+/// Check the bytes the recipient will get, including any links we flattened.
+/// A nested skill that gets installed twice would make the second add fail.
+fn check_packed(pack: Pack, start: u64, name: str, names: Vec<str>, who: Vec<agents.Agent>) -> str {
+    let (yaml, found) = (facts.Yaml.new(), false)
+    for i in start..pack.files.len() {
+        let file = pack.files[i]
+        if !file.path.ends_with("/SKILL.md") { continue }
+        let dir = std.path.parent(file.path) ?? ""
+        let skill = facts.skill_in(dir, file.bytes.view_of(), mut yaml)
+        if dir == "skills/${name}" {
+            if flaw(who, skill) is .Some((why, to_do)) { return "${name} ${why} ${to_do}" }
+            if skill.name != name { return "The name in ${file.path} changed. Try again." }
+            found = true
+        } else if names.contains(facts.name_of(skill)) {
+            return "${name} already includes ${facts.name_of(skill)}. Export them separately."
+        }
+    }
+    if found { "" } else { "The folder for ${name} has no SKILL.md." }
+}
+
+fn export_pack(r: Run, asked: Asked) -> answer.Answer<answer.Exported> needs { disk.Read, disk.Database, disk.Change, std.sys.Fs, std.sys.FsSys, change.Stop } fails { std.sys.IoError } {
+    let given = typed_path(r.home, r.folder, asked.words[0])
+    let parent = std.path.parent(given) ?? { return answer.refused(.Failed, "Choose a new or empty folder inside an existing folder.") }
+    let leaf = std.path.file_name(given) ?? { return answer.refused(.Failed, "Give the pack folder a name.") }
+    let top = disk.Read.resolve(parent) catch { std.sys.IoError { kind, .. } => return answer.refused(.Failed, "Cannot resolve the parent folder ${parent} (${kind}). Choose an existing parent folder.") }
+    let above = disk.Read.stat(top) catch { std.sys.IoError { kind, .. } => return answer.refused(.Failed, "Cannot open the parent folder ${parent} (${kind}). Choose an existing parent folder.") }
+    if !(above.kind is .Dir) { return answer.refused(.Failed, "The parent ${parent} must be a folder.") }
+    let path = std.path.join(top, leaf)
+    let was = match pack_target(path)? { .Err(why) => return answer.refused(.Failed, why), .Ok(id) => id }
+    let a = look(r.who, r.home, if asked.here { r.folder } else { r.home })
+    let from = sources.read(a.facts, a.agents, r.state)
+    if live_pack(r, a, from, given, path) { return answer.refused(.Failed, "Choose a folder outside installed skills and the folders agents read for skills.") }
+    let out = answer.Exported { folder: path.clone(), skills: [], files: [], install_command: "", preview: r.preview }
+    let pack = Pack { files: [], total: 0 }
+    let names = asked.words.slice(1, asked.words.len())
+    for name in names {
+        if !is_name(name) { return answer.refused(.Failed, "Give each installed skill by name, using lowercase letters, digits and single hyphens.") }
+        if out.skills.any({ x => x.name == name }) { return answer.refused(.Failed, "${name} was named twice. Give each skill once.") }
+        let entries = a.facts.entries.filter { e => is_called(a, e, name) && of_repo(a, e) == asked.here }
+        if entries.is_empty() {
+            if from.sources.any({ s => s.brings(name) }) { return answer.refused(.Failed, "${name} comes with a plugin. Choose a separately installed skill.") }
+            if asked.here { return answer.refused(.Failed, "This repo has no skill called ${name}. Leave out --here to export a home copy.") }
+            return missing(a, r.home, [name.clone()])
+        }
+        let folder = foremost(a, entries.map { e => behind(a, e) }, name)
+        if asked.here && !change.under(folder, a.facts.root, false) { return answer.refused(.Failed, "The copy of ${name} that this repo names lies outside it. Choose a skill inside the repo.") }
+        let of = from.of_skill(folder, "")
+        if of.sources.any({ s => s.reported_source == .Some(true) }) { return answer.refused(.Failed, "${name} cannot be exported. ${REPORTED} ${CAUTION}") }
+        if of.sources.any({ s => s.installer.has_plugins() || s.installer is .ClaudeCode }) { return answer.refused(.Failed, "${name} comes with an agent or a plugin. Choose a separately installed skill.") }
+        if !of.uncertain.is_empty() {
+            return answer.refused(.Failed, "Cannot verify every source of ${name}. Check the installer records before exporting.\n${std.text.join(of.unread.map { u => closed(u, a.agents, r.home) }, "\n")}")
+        }
+        let before = pack.files.len()
+        let why = collect_pack(mut pack, folder, folder, "skills/${name}", [])?
+        if !why.is_empty() { return answer.refused(.Failed, why) }
+        let invalid = check_packed(pack, before, name, names, r.all)
+        if !invalid.is_empty() { return answer.refused(.Failed, invalid) }
+        out.skills.push(answer.Packed { name: name.clone(), from: folder.clone(), files: pack.files.len() - before })
+    }
+    out.install_command = std.text.join(names.map { n => "skill-studio add ./skills/${n}" }, " && ")
+    let readme = "# Skills\n\nReview the files before installing. From this folder, run\n\n```sh\n${out.install_command}\n```\n"
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(readme)
+    pack.files.push(PackFile { path: "README.md", bytes, mode: 0o644u32 })
+    out.files = pack.files.map { f => f.path.clone() }
+    if !r.preview && publish_pack(path, was, pack)? is .Some(no) { return no }
+    let lines = out.skills.map { k => "  ${k.name} from ${answer.short(r.home, k.from)} (${plural(k.files, "file")})" }
+    answer.done("${if r.preview { "Would export" } else { "Exported" }} ${plural(names.len(), "skill")} and a README to ${answer.short(r.home, path)}.\n${std.text.join(lines, "\n")}\nCheck the files for private information before sharing.", out)
+}

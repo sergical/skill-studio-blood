@@ -72,11 +72,48 @@ Counted on 28 December, only read: dotagents installed 104 skills from 12 source
 | See skills an installer's record names but that are not on disk | merge | missing | S | One line under "needs you" |
 | Add, update or remove a source as a whole | merge | missing | S | The same commands take a source |
 | Note about helper agents a source ships that are not installed | merge | missing | S | One line in `show SOURCE` |
-| Copy a line that lets a teammate install the same thing | keep | missing | S | `show SOURCE` prints it, without secrets |
-| Make a new pack folder from installed skills | keep | missing | S | `export FOLDER NAME...`, only into a new or empty folder |
+| Copy a line that lets a teammate install the same thing | keep | done | S | [`show SOURCE`](#sharing-skills) prints it without a login or a local path |
+| Make a new pack folder from installed skills | keep | done | S | [`export FOLDER NAME...`](#sharing-skills), only into a new or empty folder |
 | Move skills to another repo, such as your fork | merge | done | S | `update NAME --from SOURCE`, one skill at a time, whoever installed it. Undo brings the old source back |
 | Bring back the skills a repo's lock file names | merge | missing | S | `apply --here`. It runs the installer that owns the lock and refuses to touch an edited copy |
 | Skills that come inside npm packages | merge | missing | S | The same `apply --here` runs `npx skills` for it. Copy none of Rust's dependency reading |
+
+### Sharing skills
+
+Run `skill-studio show owner/repo` and send **only the install line** to a teammate.
+The rest of the answer describes your Mac. The line uses each skill's header name, even if an installer
+gave its folder a different name. Each skill is pinned to its recorded commit.
+It names no branch, folder inside the repo or login. The teammate needs their own access to the repo.
+
+Each `add` checks the Git folder hash against your copy, shows script warnings and asks the teammate to type
+`yes` in the terminal. To read one skill first, take its command alone and append `--preview`.
+If a command stops, earlier installs stay and each has its own Undo. A reported source gets no line.
+
+`show` works offline. It withholds the line when records are unreadable, copies disagree or the files
+differ from a saved Git tree, an installer’s file hash or the original install in history. An update
+records the Git tree before merging your changes, so a local edit still needs a pack after an update.
+Some installers record only the commit, and old changes can be gone from history. The recipient always
+checks the files against that commit. To share edits or a copy the recipient cannot reproduce, make a pack instead.
+
+```sh
+skill-studio export ./pack notes pdf --preview
+skill-studio export ./pack notes pdf
+```
+
+Choose a new or empty folder under an existing parent, outside installed skills and the folders agents
+read for skills. A linked group of skills is off limits even by its real path. Export checks the
+headers as `add` does. A parent skill already includes its nested skills, so leave their names out.
+Fix any unreadable record that could name the skill first, even when another installer also lists it.
+
+Export takes the home copies, preferring the shared folder. Use `--here` for this repo's own copies.
+Each goes in `skills/NAME`. Internal links become copies
+of their targets. Links outside the skill, broken links and loops stop the export. Git metadata and Finder's
+`.DS_Store` stay out. Check the other files for private information before sharing. The pack includes a README
+with the install line to run from inside the folder. Export publishes nothing and changes no installation
+or history. Remove the exported files to take it back.
+
+[The sharing check](../../checks/share.py) runs both lines in disposable homes, including a Git install
+after the branch moved, and compares the installed trees with the originals.
 
 ### Accepted for now
 

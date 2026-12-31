@@ -141,6 +141,9 @@ pub struct Facts {
     /// The root of the repo `folder` is in, or `folder` itself when it is in none.
     root: str
     places: Vec<Place>
+    /// Directories reached through links below a place, including groups
+    /// that have no skill of their own and therefore no entry.
+    @std.Json(omit_empty) linked_dirs: Vec<str> = []
     /// For each agent, the places it reads, most important first.
     reads: Vec<Vec<u64>>
     ways: Vec<Way>

@@ -34,6 +34,7 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--original", takes: "", about: "as the source has it, and give up what you edited here" }
         Extra { name: "--mine", takes: "", about: "keep what you edited where the new version changed the same lines, and take the rest" }
         Extra { name: "--allow-reported-source", takes: "", about: "allow this command to fetch from sources reported for malware. Use only if you are sure. Any --trust requirement still applies" }
+        Extra { name: "--confirm-tree", takes: "HASH", about: "check a shared skill against its Git folder hash and ask in the terminal before installing it" }
         Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest and those that did not finish" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
@@ -51,11 +52,15 @@ fn commands() -> Vec<Command> {
         read.clone()
         Command {
             name: "show", words: ["NAME"], options: ["--diff"], about: "one skill: each agent's rule, what it was given, its uses, where it comes from, which skills it needs and which need it, and its last changes. Or one source"
-            more: "NAME may also be the folder of one copy. With --diff its copies are compared, line by line: - is only in the first, + only in the other.", ..read.clone()
+            more: "For a git source, share the line it prints to install the same files. Each recipient decides whether to trust them.\nNAME may also be the folder of one copy. With --diff its copies are compared, line by line: - is only in the first, + only in the other.", ..read.clone()
         }
         Command {
             name: "list", words: ["[TEXT]"], options: ["--agent", "--not", "--state", "--problems", "--not-used", "--days", "--source", "--here", "--all-repos", "--sort", "--limit"], about: "every skill agents see from here, with its state, uses and source"
             more: "TEXT is looked for in the name and the description. With --agent only the skills that agent has: it loads them, and they are not off.\nUses are those of the last count. skill-studio uses counts again.", ..read.clone()
+        }
+        Command {
+            name: "export", words: ["FOLDER", "NAME..."], options: ["--here", "--preview"], about: "copy installed skills and a README into a new or empty folder"
+            more: "Each skill goes in skills/NAME. With --here the copies come from this repo. Check the files for private information before sharing. The folder is yours and has no undo.", ..write.clone()
         }
         Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
         Command {
@@ -107,7 +112,7 @@ fn commands() -> Vec<Command> {
             more: "It shows 10, or with --limit up to ${store.MOST}, and says which of them are on this Mac already. Nothing is put here: add SOURCE NAME --preview shows one whole, and without --preview adds it.\nOnly your words are sent, to Skill Studio's server, which asks skills.sh. What is on this Mac is compared here, and no name of it leaves.", ..read.clone()
         }
         Command {
-            name: "add", words: ["SOURCE", "[NAME]"], options: ["--pin", "--trust", "--allow-reported-source", "--here", "--preview"], about: "put a copy of the skill in the folder SOURCE, or the skill NAME of a git repo, where every agent on this Mac has it"
+            name: "add", words: ["SOURCE", "[NAME]"], options: ["--pin", "--confirm-tree", "--trust", "--allow-reported-source", "--here", "--preview"], about: "put a copy of the skill in the folder SOURCE, or the skill NAME of a git repo, where every agent on this Mac has it"
             more: "SOURCE is a folder on this Mac, or a git repo: owner/repo, a folder in one as in owner/repo/skills, an address on GitHub or skills.sh, or any https or ssh address. What begins with /, ~ or . is always a folder here, and so is anything else that is there.\nA repo's skills are listed, and with NAME and --preview one of them is shown whole, before you have it. NAME may be its folder there. With NAME alone it is put on this Mac, and ~/${WANTS} says where it is from. Your own git asks, with its logins.\nIt takes --trust when no skill of that source is here yet, when the pin is a commit, or when a script in it may hide the code it runs.\nThe copy goes to ~/${SHARED}, or with --here to ${SHARED} of this repo, under the name in its header. An agent that does not look there gets a link.\nNothing that is there already is written over. A folder that is copied stays as it is, and its .git is not copied.", ..write.clone()
         }
         Command {
@@ -136,7 +141,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, allow_reported_source: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", allow_reported_source: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -200,6 +205,8 @@ fn read_words(given: Vec<str>) -> Asked {
             out.scope = value
         } else if word == "--repo" {
             out.repo = value
+        } else if word == "--confirm-tree" {
+            out.confirm_tree = value
         } else if word == "--pin" {
             out.pin = value
         } else if word == "--from" {
@@ -240,6 +247,9 @@ fn read_words(given: Vec<str>) -> Asked {
         let want = c.words[k]
         let at = if k == 0 || want.contains("...") { k } else { k + more }
         if at >= out.words.len() { if !want.starts_with("[") && out.wrong.is_empty() { out.wrong = "${c.name} needs ${std.text.strip_suffix(want, "...") ?? want}." } } else if want.contains("|") && !std.text.replace(std.text.replace(want, "[", ""), "]", "").split("|").contains(out.words[at]) { out.wrong = "${out.words[at]} is not one of ${want}." }
+    }
+    if !out.confirm_tree.is_empty() && (!fetch.is_commit(out.confirm_tree) || !fetch.is_commit(out.pin) || out.words.len() != 2 || out.trust || out.allow_reported_source) {
+        out.wrong = "A shared skill needs its name, a full commit after --pin and a full folder hash after --confirm-tree. Leave out --trust and --allow-reported-source."
     }
     if added.contains("--let-go") && out.words.is_empty() { out.wrong = "--let-go needs the ID of the change that did not finish. skill-studio history shows it." }
     if c.name == "update" && out.wrong.is_empty() && out.all != out.words.is_empty() { out.wrong = if out.all { "Give names or --all, not both." } else { "update needs NAME or --all." } }

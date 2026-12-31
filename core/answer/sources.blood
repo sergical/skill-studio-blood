@@ -6,6 +6,13 @@ pub struct Sources { sources: Vec<sources.Source>, by_hand: Vec<sources.Found>, 
 
 /// What `show` answers: the copies of one skill with where each comes from and the newest changes to it, or one source and no skill. `changes` is `None` when they cannot be read, and `commands` are the plugins' commands of that name with their texts.
 @derive(Eq, Show, std.Json)
-pub struct Shown { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread>, sources: Vec<sources.Source>, by_hand: Vec<sources.Found>, not_known: Vec<sources.Found>, changes: Option<Vec<Past>>, commands: Vec<sources.Text> }
+pub struct Shown { agents: Vec<Agent>, skills: Vec<Skill>, unread: Vec<Unread>, sources: Vec<sources.Source>, by_hand: Vec<sources.Found>, not_known: Vec<sources.Found>, changes: Option<Vec<Past>>, commands: Vec<sources.Text>, @std.Json(omit_empty) share: Option<str> = .None, @std.Json(omit_empty) cannot_share: Option<str> = .None }
 
 pub fn shown(who: Vec<agents.Agent>, unread: Vec<Unread>) -> Shown { Shown { agents: agents_of(who), skills: [], unread: unread.clone(), sources: [], by_hand: [], not_known: [], changes: .Some([]), commands: [] } }
+
+/// The pack folder belongs to the person. Paths in files are relative to it.
+@derive(std.Json)
+pub struct Exported { folder: str, preview: bool, skills: Vec<Packed>, files: Vec<str>, install_command: str }
+
+@derive(std.Json)
+pub struct Packed { name: str, from: str, files: u64 }

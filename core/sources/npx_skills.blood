@@ -18,6 +18,11 @@ fn npx_folder(name: str) -> str {
     out
 }
 
+/// Only a hexadecimal digest is fit to pass on in the source details.
+fn digest_of(value: str, length: u64) -> bool {
+    value.len() == length && std.bytes.of_str(value).all({ b => (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') })
+}
+
 /// What the record at `file` names.
 fn npx_rows(file: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { disk.Read } {
     let .Some(text) = text_of(file, mut lost) else { return [] }
@@ -32,10 +37,15 @@ fn npx_rows(file: str, mut lost: Vec<facts.Unread>) -> Vec<Row> needs { disk.Rea
         let address: Option<str> = if kind == "local" { .Some(std.path.normalize(std.path.join(std.path.parent(file) ?? "/", source))) } else if !url.is_empty() { .Some(url) } else if kind == "github" || kind == "gitlab" { .Some("https://${kind}.com/${source}") } else if source.contains("://") { .Some(source.clone()) } else { .None }
         let path = facts.text(v, "skillPath")
         let inside = if path == "SKILL.md" { "." } else { std.text.strip_suffix(path, "/SKILL.md") ?? path }
-        // Older versions wrote no commit, but for a skill from GitHub the hash of its folder there.
-        let hash = facts.text(v, "skillFolderHash")
-        let tree: Option<str> = if hash.len() == 40 && facts.text(v, "commit").is_empty() { .Some(hash) } else { .None }
-        out.push(Row { from: source, address, skill: names[i].clone(), inside: some(inside), at: At { pin: some(facts.text(v, "ref")), commit: some(facts.text(v, "commit")), version: some(facts.text(v, "version")) }, takes: .None, installed: .Some(true), tree })
+        // For a GitHub subfolder this is its Git tree, even when a commit
+        // is also recorded. At the repo root it can be the commit itself.
+        let (hash, commit) = (facts.text(v, "skillFolderHash"), facts.text(v, "commit"))
+        let tree: Option<str> = if digest_of(hash, 40) && (commit.is_empty() || (inside != "." && !inside.is_empty() && hash != commit)) { .Some(hash.clone()) } else { .None }
+        // Project installs and some global installs use the same file digest.
+        // A scoped hash covers only SKILL.md and cannot verify a whole folder.
+        let digest = if file.ends_with("/.skill-lock.json") { hash.clone() } else { facts.text(v, "computedHash") }
+        let computed_hash: Option<str> = if digest_of(digest, 64) && facts.text(v, "computedHashScope").is_empty() { .Some(digest) } else { .None }
+        out.push(Row { from: source, address, skill: names[i].clone(), inside: some(inside), at: At { pin: some(facts.text(v, "ref")), commit: some(commit), version: some(facts.text(v, "version")) }, takes: .None, installed: .Some(true), tree, computed_hash })
     }
     out
 }
@@ -103,7 +113,7 @@ fn npx_source(new: New, home: bool) -> Vec<(str, Option<str>)> {
 }
 
 /// The hash `npx skills` 1.13 has for the files in the folder `dir`: of each, in the order of their paths, its path, its length and its content, with plain line ends. `None` when a link leads out of `dir`: what is there is not read.
-fn npx_hash(dir: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
+pub fn npx_hash(dir: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
     let (paths, top): (Vec<str>, str) = ([], disk.Read.resolve(dir)?)
     if !npx_files(dir, top, top, "", mut paths)? { return .None }
     paths.sort_by { a, b => std.bytes.cmp(a, b) }

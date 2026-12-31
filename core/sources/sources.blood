@@ -24,10 +24,10 @@ pub const LACKS: Vec<str> = ["metadata.json"]
 pub struct At { pin: Option<str>, commit: Option<str>, version: Option<str> }
 
 /// One skill that a record names. `inside` is its folder in the source, `.` for the top one. `folders` are the real folders where it lies: none when the record names a
-/// skill that is not there, and `None` when a folder that could hold it cannot be read. `tree` is the hash git gave its folder in the source at the install, which only a record without a commit is asked for. `before` is the source it came from before `update --from` moved it, which only Skill Studio's own record has. `installed` is false when the record only asks for it, and `None` when the record that
-/// would tell cannot be read.
+/// skill that is not there, and `None` when a folder that could hold it cannot be read. `tree` is the hash git gave its folder in the source at the install, when the record has it. `before` is the source it came from before `update --from` moved it, which only Skill Studio's own record has. `installed` is false when the record only asks for it, and `None` when the record that
+/// would tell cannot be read. `computed_hash` is the installer's own digest of the files, distinct from a Git tree.
 @derive(Eq, Show, std.Json)
-pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<bool>, folders: Option<Vec<str>>, @std.Json(omit_empty) tree: Option<str>, @std.Json(omit_empty) before: Option<str> = .None }
+pub struct Skill { name: str, inside: Option<str>, at: At, installed: Option<bool>, folders: Option<Vec<str>>, @std.Json(omit_empty) tree: Option<str>, @std.Json(omit_empty) before: Option<str> = .None, @std.Json(omit_empty) computed_hash: Option<str> = .None }
 
 /// What comes along with the next install though no record names it: each skill that is new below `inside`, or in the whole source, except those named in `but`.
 @derive(Eq, Show, std.Json)
@@ -59,11 +59,16 @@ pub struct Found { name: str, folder: str }
 
 /// Where all skills of one look come from. `not_known` are those that a record in `unread` may name. A later step that writes a record first asks whether it is in `unread`.
 @derive(Eq, Show)
-pub struct Origins { sources: Vec<Source>, by_hand: Vec<Found>, not_known: Vec<Found>, unread: Vec<facts.Unread> }
+pub struct Origins {
+    sources: Vec<Source>, by_hand: Vec<Found>, not_known: Vec<Found>, unread: Vec<facts.Unread>
+    /// An unread record might also claim these folders, even ones already
+    /// named by another installer. Only otherwise unnamed ones are not_known.
+    uncertain: Vec<str> = []
+}
 
 /// One line of a record: a skill of the source `from`, or with `skill` empty the source itself, which may have no skill here. `installed` is false for a skill that is only
 /// asked for, whatever lies under its name, and `None` when the record that would tell cannot be read.
-struct Row { from: str, address: Option<str>, skill: str, inside: Option<str>, at: At, takes: Option<Takes>, installed: Option<bool>, tree: Option<str>, before: Option<str> = .None }
+struct Row { from: str, address: Option<str>, skill: str, inside: Option<str>, at: At, takes: Option<Takes>, installed: Option<bool>, tree: Option<str>, before: Option<str> = .None, computed_hash: Option<str> = .None }
 
 fn some(s: str) -> Option<str> { if s.is_empty() { .None } else { .Some(s.clone()) } }
 
@@ -270,7 +275,7 @@ fn gather(f: facts.Facts, r: Record, rows: Vec<Row>, mut out: Vec<Source>) {
         if lies is .Some(none) && none.is_empty() && !r.others.is_empty() { lies = folders(f, r.others, row.skill, r.installer) }
         // The wants file is a person's own, and its line stays when they delete the folder.
         let installed: Option<bool> = if r.installer is .SkillStudio { if lies is .Some(f) { .Some(!f.is_empty()) } else { .None } } else { row.installed }
-        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed, folders: lies, tree: row.tree.clone(), before: row.before.clone() })
+        has[at].push(Skill { name: row.skill.clone(), inside: row.inside.clone(), at: row.at.clone(), installed, folders: lies, tree: row.tree.clone(), before: row.before.clone(), computed_hash: row.computed_hash.clone() })
     }
     for i in 0..mine.len() {
         if !has[i].is_empty() { mine[i].at = common(has[i].map { s => s.at.clone() }) }
@@ -361,9 +366,11 @@ pub fn read(f: facts.Facts, who: Vec<agents.Agent>, state: str) -> Origins needs
     for s in out.sources { for k in s.skills ?? [] { named.append_cloned(k.folders ?? []) } }
     for k in 0..f.skills.len() {
         let folder = f.skills[k].folder
+        let uncertain = unsure.any({ u => within(folder, u) }) || (!open.is_empty() && f.entries.any { e => e.skill == .Some(k) && open.contains(e.place) })
+        if uncertain { out.uncertain.push(folder.clone()) }
         if named.any({ n => within(folder, n) }) { continue }
         let found = Found { name: facts.name_of(f.skills[k]), folder: folder.clone() }
-        if unsure.any({ u => within(folder, u) }) || f.entries.any({ e => e.skill == .Some(k) && open.contains(e.place) }) { out.not_known.push(found) } else { out.by_hand.push(found) }
+        if uncertain { out.not_known.push(found) } else { out.by_hand.push(found) }
     }
     out.by_hand.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
     out.not_known.sort_by { a, b => std.text.cmp(std.text.lower(a.name), std.text.lower(b.name)) }
@@ -405,7 +412,7 @@ pub fn Source.commands(s: Source) -> Vec<Command> { if s.plugin is .Some(p) { p.
 
 /// What of `o` is about the skill in `folder`: the sources that name it, or that it is by hand or not known. With an empty `folder`, the sources of a skill or a plugin's command called `name`.
 pub fn Origins.of_skill(o: Origins, folder: str, name: str) -> Origins {
-    Origins { sources: o.sources.filter { s => (s.skills ?? []).any({ k => is_skill(s, k, folder, name) }) || (folder.is_empty() && s.commands().any({ c => is_command(s, c, name) })) }, by_hand: o.by_hand.filter { x => x.folder == folder }, not_known: o.not_known.filter { x => x.folder == folder }, unread: o.unread.clone() }
+    Origins { sources: o.sources.filter { s => (s.skills ?? []).any({ k => is_skill(s, k, folder, name) }) || (folder.is_empty() && s.commands().any({ c => is_command(s, c, name) })) }, by_hand: o.by_hand.filter { x => x.folder == folder }, not_known: o.not_known.filter { x => x.folder == folder }, unread: o.unread.clone(), uncertain: o.uncertain.filter { p => within(folder, p) || within(p, folder) } }
 }
 
 /// The text of a plugin's command, without its header.

@@ -1,0 +1,101 @@
+/// A shared line contains only a public git address, skill names and full hashes.
+/// In particular it never needs the paths, branch names or options in a record.
+namespace app
+
+fn share_address(s: sources.Source, home: str) -> Option<str> {
+    let address = s.address.clone()?
+    let .Ok(t) = sources.typed(address, "") else { return .None }
+    let at = t.address
+    if !s.is_at(at) || sources.reported(at) || [home.clone(), "/Users/", "/home/"].any({ x => std.text.lower(at).contains(std.text.lower(x)) }) { return .None }
+    let prefixes: Vec<str> = ["https://", "ssh://git@", "git@"]
+    let prefix = prefixes.find { p => at.starts_with(p) }?
+    let rest = at[prefix.len()..]
+    if !rest.contains("/") || rest.starts_with("/") || rest.starts_with("-") || rest.contains("..") || rest.contains("//") { return .None }
+    if !std.bytes.of_str(rest).all({ b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == ':' || b == '/' }) { return .None }
+    .Some(at)
+}
+
+/// The same arguments in the line and in the preview's next step.
+struct SharedSkill { address: str, name: str, commit: str, tree: str }
+
+fn SharedSkill.words(k: SharedSkill) -> Vec<str> {
+    ["add", k.address.clone(), k.name.clone(), "--pin", k.commit.clone(), "--confirm-tree", k.tree.clone()]
+}
+
+/// A plain install saves a fingerprint including modes and empty folders.
+/// An update can merge edits, so its original Git tree takes precedence.
+enum Installed { Put { holds: str }, Updated { commit: str, tree: str } }
+
+fn installed_folders(home: str) -> Map<str, Installed> needs { disk.Read } {
+    let known: Map<str, Installed> = Map.new()
+    for x in change.entries(std.path.join(home, CHANGES)) ?? [] {
+        if !x.ending.is_empty() { continue }
+        let .Is { c } = x.kept else { continue }
+        for e in c.edits {
+            if e is .Put { at, what, .. } && what is .Folder { holds, .. } { known.insert(at.real.clone(), .Put { holds: holds.clone() }) }
+        }
+        for u in c.upstream { known.insert(u.folder.clone(), .Updated { commit: u.commit.clone(), tree: u.tree.clone() }) }
+    }
+    known
+}
+
+fn differs(k: sources.Skill, installer: sources.Installer, folder: str, tree: str, known: Map<str, Installed>) -> bool needs { disk.Read } {
+    if k.tree is .Some(was) && tree != was { return true }
+    if k.computed_hash is .Some(hash) && (sources.npx_hash(folder) ?? Option<str>.None) != .Some(hash.clone()) { return true }
+    match known.lookup_str(folder) {
+        .Some(.Updated { commit, tree: original }) => k.at.commit == .Some(commit) && tree != original,
+        .Some(.Put { holds }) => installer is .SkillStudio && (disk.whole(folder, disk.litter()) ?? "") != holds,
+        .None => false,
+    }
+}
+
+/// Use the installed folders, never a wildcard that may pick up a new skill later.
+/// If two records disagree, don't silently choose one for somebody else.
+fn share_line(a: Look, found: Vec<sources.Source>, lost: Vec<facts.Unread>) -> Result<str, str> needs { disk.Read } {
+    let home = a.facts.home
+    if lost.find({ u => u.of is .Sources | .Skills }) is .Some(u) { return .Err("The list of skills may be incomplete. ${closed(u, a.agents, home)}") }
+    let known = installed_folders(home)
+    let who = agents.all()
+    let (names, lines): (Vec<str>, Vec<str>) = ([], [])
+    for s in found {
+        if s.reported_source == .Some(true) { return .Err(REPORTED) }
+        if s.installer.has_plugins() || s.installer is .ClaudeCode { return .Err("The agent installs these skills itself.") }
+        let .Some(at) = share_address(s, home) else { return .Err("This source has no git address that can be shared without a login or a local path.") }
+        for k in s.skills ?? [] {
+            if k.installed == .Some(false) || k.folders == .Some([]) { continue }
+            let commit = k.at.commit ?? ""
+            if !fetch.is_commit(commit) || k.folders is .None { return .Err("A skill has no known folder or full commit. Use skill-studio export for a local copy.") }
+            for folder in k.folders ?? [] {
+                let .Some(i) = a.at.lookup_str(folder) else { return .Err("The folder of ${k.name} could not be read.") }
+                let skill = a.facts.skills[i]
+                if flaw(who, skill) is .Some((why, to_do)) { return .Err("${k.name} ${why} ${to_do}") }
+                let name = skill.name
+                let bytes = std.bytes.Bytes.new()
+                let .Some(hash) = disk.folder_hash(folder, mut bytes, disk.litter()) ?? Option<[u8; 20]>.None else { return .Err("The files of ${k.name} could not be read.") }
+                let tree = std.enc.hex_str(hash)
+                if differs(k, s.installer, folder, tree, known) {
+                    return .Err("${name} differs from the recorded source. Use skill-studio export to share your copy.")
+                }
+                let args = SharedSkill { address: at.clone(), name: name.clone(), commit: commit.clone(), tree }.words()
+                let line = "skill-studio ${std.text.join(args.map { w => disk.typed(w) }, " ")}"
+                if lines.contains(line) { continue }
+                if names.contains(name) { return .Err("There are different copies of ${name}. Choose the one to export first.") }
+                names.push(name.clone())
+                lines.push(line)
+            }
+        }
+    }
+    if lines.is_empty() { return .Err("There are no installed skills to share.") }
+    .Ok(std.text.join(lines, " && "))
+}
+
+/// Approval belongs to the recipient. Neither a pipe nor a JSON caller can give it.
+/// Print through the usual formatter so file names cannot steer the terminal.
+fn confirm_shared(b: Brought, json: bool) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if json || !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(2) { return false }
+    let warning = "${doubted(b.doubts, b.came.from)} A skill can run scripts with your rights.${b.warned}\nDo you trust ${b.name} from ${b.address} at ${b.came.at}? Type yes to install it."
+    std.sys.Stdio.write_err_bytes(answer.print(answer.refused<bool>(.Failed, warning), "add", false).err)?
+    let reply = std.bytes.Bytes.new()
+    let _ = std.sys.Stdio.read_in(mut reply)?
+    std.text.from_utf8_lossy(reply).trim() == "yes"
+}
