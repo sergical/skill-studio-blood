@@ -281,9 +281,15 @@ fn unknown(a: Look, i: u64, folders: Vec<str>) -> Option<str> {
     .None
 }
 
-/// Whether agent `i`'s own settings turn the skill in `folder` off, not its header. Those of Grok Build's program for the terminal do not where its desktop app is, which has the skill all the same.
+/// Agent `i` as it stands to the skill kept in `folders`: Grok Build is its program for the terminal alone where its desktop app reads none of them.
+fn acting(a: Look, i: u64, folders: Vec<str>) -> agents.Agent {
+    let g = a.agents[i].clone()
+    if g.programs.is_empty() || folders.any({ folder => facts.in_app(a.facts, i, g, folder) }) { g } else { g.programs[0].clone() }
+}
+
+/// Whether agent `i`'s own settings turn the skill in `folder` off, not its header. Those of Grok Build's program for the terminal do not while its desktop app has the skill too.
 fn off_there(a: Look, i: u64, folder: str) -> bool {
-    !a.agents[i].has_app() && setting_of(a, i, folder) is .Some(w) && w.value == "off"
+    !acting(a, i, [folder.clone()]).has_app() && setting_of(a, i, folder) is .Some(w) && w.value == "off"
 }
 
 /// The setting that decides how agent `i` stands to the skill in `folder`, or `None` when none is about it.
@@ -350,10 +356,11 @@ fn aimed(a: Look, goal: Goal, folder: str, head: Option<agents.Want>) -> Aimed {
     let s = skill_at(a, folder)
     let x = Aimed { folder: folder.clone(), after: if head is .Some(h) { plan.headed(s, h) } else { s }, loads: [], each: [], write: false }
     for i in 0..a.agents.len() {
+        let agent = acting(a, i, folders)
         let left = state_of(a, i, folder) is .None || (!goal.switches && off_there(a, i, folder)) || (goal.each[i] is .Some(.Auto | .Ask) && second(a, i, folder, folders))
-        let t: Option<agents.Want> = if goal.each[i] is .Some(to) && !left && plan.can(a.agents[i], to, x.after) { .Some(to) } else { .None }
+        let t: Option<agents.Want> = if goal.each[i] is .Some(to) && !left && plan.can(agent, to, x.after) { .Some(to) } else { .None }
         let hidden = row_of(a, i, folder) is .Some(row) && row.rule is .Some(.Hidden { by }) && folders.contains(by)
-        x.write = x.write || (head is .Some(h) && (if h is .Off { !a.agents[i].alone.contains(.Off) && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (hidden && goal.each[i] == .Some(h))) }))
+        x.write = x.write || (head is .Some(h) && (if h is .Off { !agent.alone.contains(.Off) && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (hidden && goal.each[i] == .Some(h))) }))
         x.loads.push(!left)
         x.each.push(t)
     }

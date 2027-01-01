@@ -146,17 +146,18 @@ case("Grok Build: sessions its background service keeps are named, not left out 
 app = f"{home}/.cursor/projects/{re.sub('[^A-Za-z0-9]+', '-', home + '/shop').strip('-')}/agent-transcripts/a1/a1.jsonl"
 log(app, 1, {"role": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"path": home + "/.agents/skills/shared/SKILL.md"}}]}})
 got = ask(home)
+# A record of before the two programs were one agent, and the log of the app is gone. When this fails: `uses.index_in`, or `places` in `uses.refresh`.
+ask(home); record = glob.glob(f"{home}/.agents/skill-studio-blood/uses/*.json")[0]
+saved = json.load(open(record))
+for s in saved["seen"]:
+    if "/agent-transcripts/" in s["path"]: s["agent"] = "Cursor"
+for p in saved["places"]:
+    if p["logs"].endswith("/.cursor/projects"): p["agent"], p["logs"] = "Cursor", ""
+json.dump(saved, open(record, "w")); os.remove(app)
 # The program for the terminal does not read the folder of Codex. When this fails: `roots` in `uses.refresh`.
 skill(home + "/.codex/skills", "codex-only"); grok(home + "/.grok", "g9", home + "/shop", 1, *call("r9", variant="ReadFile", target_file=home + "/.codex/skills/codex-only/SKILL.md"))
 got = ask(home)
 case("Grok Build: a session in the terminal that opens a skill only the desktop app can load did not use it", "codex-only" not in [n for n, *_ in counts(got)], counts(got))
-# A record that has the app under another name, and its log is gone. When this fails: `uses.index_in`.
-record = glob.glob(f"{home}/.agents/skill-studio-blood/uses/*.json")[0]
-saved = json.load(open(record))
-for s in saved["seen"]:
-    if "/agent-transcripts/" in s["path"]: s["agent"] = "Cursor"
-json.dump(saved, open(record, "w")); os.remove(app)
-got = ask(home)
 case("Grok Build: the sessions of its desktop app and of its program for the terminal count together", counts(got) == [("own-grok", 1, 0, 0, 1), ("shared", 2, 1, 1, 2)] and {u["agent"] for u in got["uses"]} == {"grok"}, counts(got))
 
 def codex(own, folder, session, repo, ago, path, began=None):

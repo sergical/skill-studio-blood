@@ -208,6 +208,13 @@ pub fn walks(f: Facts, p: agents.Agent, w: Way) -> bool {
     p.project_reads.any { rel => w.path == std.path.join(f.folder, rel) || (p.walks_up.contains(rel) && w.path.ends_with("/${rel}")) }
 }
 
+/// Whether the desktop app of Grok Build, which is agent `i` or one of the two programs of it, `a`, reads a folder that leads to the skill in `folder`.
+pub fn in_app(f: Facts, i: u64, a: agents.Agent, folder: str) -> bool {
+    let .Some(p) = a.each_program().find { p => p.id is .GrokApp } else { return false }
+    let places = places_of(f, i, p)
+    f.entries.any { e => e.skill is .Some(k) && f.skills[k].folder == folder && places.contains(e.place) && reaches(p, e) }
+}
+
 /// The places that program `p` of agent `i` reads, in its order.
 pub fn places_of(f: Facts, i: u64, p: agents.Agent) -> Vec<u64> {
     if !(p.id is .Grok | .GrokApp) { return f.reads[i].clone() }

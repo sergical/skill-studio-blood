@@ -583,7 +583,7 @@ fn told_of(r: Run, u: answer.Update, lines: bool) -> str {
 fn stand_in(a: Look, i: u64, folder: str) -> (Option<answer.State>, str) {
     let given: Option<view.Rule> = if row_of(a, i, folder) is .Some(row) { row.rule } else { .None }
     let .Some(rule) = given else { return (.None, "not loaded") }
-    let state: Option<answer.State> = if rule is .AgentOnly { .. } { .Some(.AgentOnly) } else if view.state(rule) is .Some(want) { .Some(answer.state_of(want)) } else { .None }
+    let state: Option<answer.State> = if rule is .AgentOnly { .. } | .InSome { hand: false, .. } { .Some(.AgentOnly) } else if view.state(rule) is .Some(want) { .Some(answer.state_of(want)) } else { .None }
     (state, if state is .None { say(rule, a.facts.home) } else { started_as(state) })
 }
 fn started_as(state: Option<answer.State>) -> str { match state { .Some(.Auto) => "automatic", .Some(.Ask) => "only when asked", .Some(.Off) => "off", .Some(.AgentOnly) => "automatic and not by you", .None => "not loaded" } }

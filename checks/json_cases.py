@@ -1167,7 +1167,7 @@ def which_agents_count():
     after = ask(half, "list", more=window)["data"]
     ask(half, "undo", saved["undo"], more=window)
     case("first run waits for permission, showing an agent keeps its history exclusion and one undo restores both choices",
-         first["history"] is None and before == [] and ids(after["agents"]) == ["claude", "grok"] and after["history"] == ["claude"]
+         first["history"] is None and [a["shown"] for a in first["agents"] if a["id"] == "grok"] == [False] and before == [] and ids(after["agents"]) == ["claude", "grok"] and after["history"] == ["claude"]
          and tomllib.loads(choices.read_text()) == tomllib.loads(old) and not ask(half, "list", more=window)["data"]["history"], [first, after["history"]])
 
     # One session of Claude Code and one of the desktop app of Grok Build that read pdf. A skill of the repo, so that every command has something to do.

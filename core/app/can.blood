@@ -31,7 +31,7 @@ fn next_wish(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> wants.Wish {
     // Off for one agent stays when the others are to wait until asked.
     let .Some(j) = i else { return wants.Wish { all: .Some(to), only: m.wish.only.filter { x => waits(a, x.0) || (to is .Ask && x.1 is .Off && a.agents.any { g => g.key == x.0 && g.alone.contains(.Off) }) }, ..m.wish.clone() } }
     // What only the shared header can say is no choice of this agent's own: an author's next version may say otherwise, and nothing could hold against that.
-    wants.for_one(m.wish, a.agents[j].key, to, a.agents[j].alone.contains(to))
+    wants.for_one(m.wish, a.agents[j].key, to, acting(a, j, m.folders).alone.contains(to))
 }
 
 /// What that asks of the header and of each agent: with every agent asked, one with a choice of its own that stays is asked that.
@@ -100,7 +100,7 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
         return .Some(No { why: if i is .Some(j) { "${a.agents[j].name} does not load ${m.name} from here${why}. So there is nothing to change for it." } else { "No agent can load ${m.name} from here${why}." }, next: [] })
     }
     if i is .Some(j) {
-        for folder in m.folders { if state_of(a, j, folder) is .Some(_) && !(second(a, j, folder, m.folders) && !(to is .Off)) && !plan.can_alone(a.agents[j], to, skill_at(a, folder)) && !stands_so(a, j, m, folder, to) { return .Some(cannot(a, j, m.name, folder, to)) } }
+        for folder in m.folders { if state_of(a, j, folder) is .Some(_) && !(second(a, j, folder, m.folders) && !(to is .Off)) && !plan.can_alone(acting(a, j, m.folders), to, skill_at(a, folder)) && !stands_so(a, j, m, folder, to) { return .Some(cannot(a, j, m.name, folder, to)) } }
     }
     let goal = goal_of(a, m, i, to)
     for x in aims_of(a, goal) {
@@ -114,7 +114,7 @@ fn refusal(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Option<No> nee
             let .Some(t) = goal.each[j] else { continue }
             if !(m.folders.any { folder => state_of(a, j, folder) is .Some(_) }) { continue }
             let own = aims.any { x => x.each[j] is .Some(.Ask) && !(facts.by_header(a.agents[j], x.after) is .Ask) }
-            let .Some(w) = plan.stays_by(a.facts, a.agents[j], j, m.folders, t, own) else { continue }
+            let .Some(w) = plan.stays_by(a.facts, acting(a, j, m.folders), j, m.folders, t, own) else { continue }
             return .Some(No { why: "Another setting still decides: ${m.name} is ${if w.value == "off" { "off" } else if w.value == "user-invocable-only" { "only when asked" } else { "on" }} (${view.set_by(a.facts, w, m.name)}) for ${a.agents[j].name}.", next: [] })
         }
     }

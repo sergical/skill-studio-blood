@@ -738,7 +738,7 @@ table of what each agent can have alone is `alone` in `core/agents/agents.blood`
 ### How each agent is told
 
 **Grok Build is one agent with two programs**: one for the terminal, `grok`, and the desktop app, whose [documents](https://docs.grok.com/build/agents-window/skills) call its window the Agents Window. Every answer has one row
-for it, called Grok Build, with the short name `grok` (`grok-build` and `cursor` are taken too, when typed and in the choices file). The two differ, by the vendor's documents, the real `grok` 1.0.122 and the code of the app 3.37.9:
+for it, called Grok Build, with the short name `grok` (`grok-build` is taken too, and `cursor` in the lists of agents in the choices file). The two differ, by the vendor's documents, the real `grok` 1.0.122 and the code of the app 3.37.9:
 
 | | For the terminal | The desktop app |
 |---|---|---|

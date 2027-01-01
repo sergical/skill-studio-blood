@@ -104,8 +104,8 @@ fn checked(version: str, how: str) -> Checked { Checked { version: version.clone
 /// The file with a person's choices, relative to the home folder. No agent reads it.
 pub const WANTS: str = ".agents/wants.toml"
 
-/// The short name of the agent that `word` means, typed or in the choices file: its own, or another name for it.
-pub fn key_of(word: str) -> str { if word == "claude-code" { "claude" } else if word == "grok-build" || word == "cursor" { "grok" } else { word.clone() } }
+/// The short name of the agent that a person means by `word`: its own, or another name for it.
+pub fn key_of(word: str) -> str { if word == "claude-code" { "claude" } else if word == "grok-build" { "grok" } else { word.clone() } }
 
 /// Every agent there is, one row each.
 pub fn all() -> Vec<Agent> { as_agents(rows()) }

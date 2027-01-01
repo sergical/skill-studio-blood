@@ -1098,6 +1098,8 @@ pub fn only(index: Index, who: Vec<agents.Agent>) -> Index {
 /// could not be read. Of an agent whose history is not to be read, or that is not among `who`, all that was saved stays as it is, and the next count that reads it goes on from there.
 pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Timestamp, mut lost: Vec<facts.Unread>) -> Index needs { disk.Read, disk.Database, std.tasks.Tasks } {
     let old = index.clone()
+    // Some records do not say where the desktop app of Grok Build keeps its sessions: nothing moves that folder.
+    for p in mut old.places { if p.agent == "Grok Build" && p.logs.is_empty() { p.logs = std.path.join(home, ".cursor/projects") } }
     let out = Index {
         reader: READER, machine: old.machine.clone(), ran: std.time.format_rfc3339(now), since: 0, seen: [], unread: [], unknown: [], known: [], places: old.places.clone(), met: [], skills: old.skills.clone(),
     }
