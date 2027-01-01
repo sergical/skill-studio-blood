@@ -277,10 +277,10 @@ fn read_words(given: Vec<str>) -> Asked {
         out.command = asks
         added.clear()
     }
-    if !out.wrong.is_empty() { return out }
     let all = commands()
     let name = if out.command == "help" && !out.words.is_empty() { out.words[0].clone() } else { out.command.clone() }
-    if !(all.any { c => c.name == name }) { out.wrong = "There is no command ${name}."; return out }
+    if !(all.any { c => c.name == name }) { out.wrong = "There is no command ${name}.${now_called(name)}"; return out }
+    if !out.wrong.is_empty() { return out }
     let at = all.find_index { c => c.name == out.command } ?? all.len()
     let c = all[at]
     for name in added { if name != "--repo" && !c.options.contains(name) { out.wrong = "${c.name} does not take ${name}." } }
@@ -336,6 +336,29 @@ fn read_words(given: Vec<str>) -> Asked {
     if out.command == "agents" && out.words == ["settings"] { out.writes = false }
     if out.words.len() > c.words.len() + more { out.wrong = "${c.name} does not take the word ${out.words[c.words.len()]}." }
     out
+}
+
+/// What does now what the command `name` of Skill Studio 0.5 did, as a sentence, or empty: people and agents go on typing what they know.
+fn now_called(name: str) -> str {
+    let now = match name {
+        "status" | "doctor" | "diagnose" => "look"
+        "scan" | "library" => "list"
+        "conflicts" => "look, and show NAME --diff for one skill"
+        "links" => "show NAME"
+        "usage" | "sessions" => "uses"
+        "listing" => "limit AGENT"
+        "park" => "set NAME off"
+        "unpark" => "set NAME auto"
+        "turn-off" => "set NAME off --agent AGENT"
+        "turn-on" => "set NAME auto --agent AGENT"
+        "invocation" => "set NAME auto, or ask in the place of auto"
+        "fork" => "own NAME"
+        "pack" => "sources, and export FOLDER NAME to share some"
+        "events" => "history"
+        "restore" | "recovery" => "undo ID, with an ID from skill-studio history"
+        _ => ""
+    }
+    if now.is_empty() { "" } else { " Since version 0.6 it is: skill-studio ${now}." }
 }
 
 /// The short name of the agent a person calls `word`, or "" when there is none.
