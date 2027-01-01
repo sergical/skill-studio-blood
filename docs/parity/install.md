@@ -1,5 +1,8 @@
 # Getting and updating skills: what to keep
 
+> The column "Blood today" says how it was on 28 December 2026, before most of it was built. What is still missing now
+> is in [the plan](plan.md#what-is-still-missing).
+
 What a person can do today in the Rust Skill Studio to get, update, keep and remove skills, and what the Blood version should do about each. Read from the Rust code at `parity-ref` on 28 December 2026.
 
 **In one line:** Blood adds, updates and removes skills, also those that `npx skills` or dotagents installed. 48 abilities become about a dozen commands and 3 screens (Browse, Add, Sources). One new part does most of the work: `fetch`, which reads a git repo with the Mac's own `git`.

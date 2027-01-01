@@ -233,19 +233,20 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.
     if asked.wrong.is_empty() && (asked.command == "update" || (asked.command == "apply" && asked.here) || (asked.command == "add" && is_from_git(asked.words[0]))) { asked.writes = false }
     // A command that writes hears that it is asked to stop until its answer is printed. Any other just ends.
     if asked.writes && !asked.preview {
-        let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json)) }
-        let code = tell(provide { std.sys.FsSys, disk.Read.Live, disk.Database.Live, disk.System.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin", std.sys.Env.var("SKILL_STUDIO_TRASH") ?? "/usr/bin/trash"), change.Stop.Signal(stop) } { start(asked) })
+        let stop = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return tell(answer.print(answer.refused<bool>(.Failed, "Nothing was changed, because this program could not be told to stop."), asked.command, asked.json), asked.json) }
+        let code = tell(provide { std.sys.FsSys, disk.Read.Live, disk.Database.Live, disk.System.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin", std.sys.Env.var("SKILL_STUDIO_TRASH") ?? "/usr/bin/trash"), change.Stop.Signal(stop) } { start(asked) }, asked.json)
         std.sys.Signals.close(move stop) catch { std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("The watch for a stop did not end: ${kind}") }
         return code
     }
-    tell(provide { std.sys.FsSys, disk.Read.Live, disk.Database.Live, disk.System.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin", std.sys.Env.var("SKILL_STUDIO_TRASH") ?? "/usr/bin/trash"), change.Stop.Never } { start(asked) })
+    tell(provide { std.sys.FsSys, disk.Read.Live, disk.Database.Live, disk.System.Live, disk.Change.Live, uses.Record.Live, std.tasks.PoolTasks, tools.Tools.Live(std.sys.Env.var("PATH") ?? "/usr/bin:/bin", std.sys.Env.var("SKILL_STUDIO_TRASH") ?? "/usr/bin/trash"), change.Stop.Never } { start(asked) }, asked.json)
 }
 
 /// Prints an answer. A reader that is gone ends the program quietly, as the system does it. An answer that could not be written is no answer: 74, which no `end` has.
-fn tell(p: answer.Printed) -> u8 needs { std.sys.Stdio } {
+fn tell(p: answer.Printed, json: bool) -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let plain = json || !(std.sys.Env.var("NO_COLOR") ?? "").is_empty() || (std.sys.Env.var("TERM") ?? "dumb") == "dumb"
     try {
-        std.sys.Stdio.write_out(p.out)?
-        std.sys.Stdio.write_err_bytes(p.err)?
+        std.sys.Stdio.write_out(if plain || !std.sys.Stdio.is_tty(1) { p.out } else { answer.bold(p.out) })?
+        std.sys.Stdio.write_err_bytes(if plain || !std.sys.Stdio.is_tty(2) { p.err } else { answer.bold(p.err) })?
         p.exit
     } catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("The answer could not be written: ${kind}"); 74 } }
 }

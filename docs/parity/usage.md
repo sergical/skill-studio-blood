@@ -1,5 +1,8 @@
 # Parity: uses, sessions, costs, MCP
 
+> The column "Blood today" says how it was on 28 December 2026, before most of it was built. What is still missing now
+> is in [the plan](plan.md#what-is-still-missing).
+
 What a person can do today in the Rust app with the logs that agents write, and what the Blood version should do.
 "Rust" is the original program. "Blood today" is branch `beta`, 28 December 2026, Blood 0.0.26.
 

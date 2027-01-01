@@ -1,5 +1,8 @@
 # Parity: the library
 
+> The column "Blood today" says how it was on 28 December 2026, before most of it was built. What is still missing now
+> is in [the plan](plan.md#what-is-still-missing).
+
 What a person can do today in the Rust Skill Studio to see their skills, and what the Blood version does about it.
 Made by reading the code of both, the user flows and the change log; nothing was built or run. Turning skills on and
 off, updates, installs and counting uses have their own files and appear here only where a screen shows their result.

@@ -332,6 +332,19 @@ Use temporary homes and local sources. For a refusal, compare the files and the 
 | 13, 14 | [Which skills ran before a pull request](https://github.com/sergical/skill-studio/pull/1325), and [how often](https://github.com/sergical/skill-studio/pull/1329) | Built as `skill-studio pulls`, from session logs on this Mac alone, without prompts or details of a pull request in the answer: [pulls_cases.py](../../checks/uses/pulls_cases.py). On the owner's own logs of 20 days it found 158 tries, and 123 that made one. Not in it: pushes, which the Rust app added later. |
 | 35 | [Prepare a comparison of a skill offline](https://github.com/sergical/skill-studio/pull/1324) | Built: `skill-studio eval ./draft FOLDER --model opus,sonnet` makes the folder for `claude plugin eval`, counts the runs and prints the lines that start them. [eval.py](../../checks/eval.py) checks it, and the offline check of Claude Code 2.1.358, `claude plugin validate`, found the skill in it. Otherwise than there, the whole skill is copied and not only the files its text names, so nothing has to be listed by hand, and cases with a `case.yaml` or mocks go along. No run was paid for: that needs Sergiy's yes |
 
+### What is still missing
+
+On 1 January 2027 each row with "keep" or "merge" in the other documents was held against the program and the window.
+Everything was there but this:
+
+| What | How it stands |
+|---|---|
+| Crash reports | Chosen below (choice 4), and not built: they need a project at Sentry |
+| A signed app that people can download, and the last version of the earlier app that leads to it | Written down in [ship-app.md](ship-app.md), and waits for Sergiy |
+| A note that the repo a skill is from is a fork and behind its original | Left out. Git does not say what a repo was forked from, so each look would have to ask GitHub about every source |
+| A note when an editor saved into a file that a change had put aside | Left out. The file stays in the folder of that change, and nothing is lost |
+| The keys `j`, `k` and `/` in a list | Left out. Typing in a list of the Mac finds a row by its name. The arrow keys and Cmd-F do the same |
+
 ## 5. Choices made
 
 Sergiy was shown these four on 28 December 2026 and then asked to work through the whole plan and build what is best.

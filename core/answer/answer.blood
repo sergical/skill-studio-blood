@@ -48,6 +48,18 @@ pub fn print<T: std.Json>(move a: Answer<T>, command: str, json: bool) -> Printe
     if a.end is .Done | .Partial { Printed { out: shown, err: "", exit } } else { Printed { out: "", err: shown, exit } }
 }
 
+/// `text` for a person at a terminal: its first line, which is the answer, and each line with indented ones below it are bold.
+pub fn bold(text: str) -> str {
+    let lines = text.split("\n")
+    let out: Vec<str> = []
+    for i in 0..lines.len() {
+        let line = lines[i].clone()
+        let heads = i == 0 || (i + 1 < lines.len() && !line.starts_with(" ") && lines[i + 1].starts_with("  "))
+        out.push(if heads && !line.is_empty() { "\u{1b}[1m${line}\u{1b}[0m" } else { line })
+    }
+    std.text.join(out, "\n")
+}
+
 /// `text` without the codes that steer a terminal, which a name or a text from a file may hold. Line ends and tabs stay. In JSON such a code stands only inside a string,
 /// so it is written as an escape there and nothing is lost.
 fn tame(text: str, json: bool) -> str {

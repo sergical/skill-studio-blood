@@ -1,5 +1,8 @@
 # Parity: the app around the skills
 
+> The column "Blood today" says how it was on 28 December 2026, before most of it was built. What is still missing now
+> is in [the plan](plan.md#what-is-still-missing).
+
 This covers everything around the skill list itself: the Mac window, first run,
 settings, keeping the list fresh, installing, updating, releasing, and what the
 command line prints. The Rust app is the checkout `skill-studio/parity-ref`.
@@ -92,7 +95,7 @@ use, and this repo has no git remote to release from.
 | `--help` for all and for each command, with examples; "did you mean" | keep | partly: prints usage but ends with 2, must be 0 | S |
 | Exit numbers a script can trust | keep, fewer: 0 fine, 1 failed, 2 wrong use, 3 busy or changed, 4 partial, 130, 141 | partly: 0, 1, 2 | S |
 | Errors on stderr, results on stdout | keep | missing: errors go to stdout | S |
-| Colour only in a terminal, off with `NO_COLOR` | keep | missing: no colour at all | S |
+| Colour only in a terminal, off with `NO_COLOR` | keep | done | S |
 | `watch`, `health`, `report-problem`, `--time` | drop: they were for us, not for users | missing | S |
 | Release on a `v*` tag: build, sign, Apple check, draft, verify, publish, npm | keep; both kinds of Mac in one build | written, not active: [release.yml](../../ship/release.yml) | L |
 | Crash details with readable names | merge into choice 2 | missing | M |
