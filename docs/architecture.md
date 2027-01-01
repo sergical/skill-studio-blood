@@ -994,11 +994,12 @@ writes in neither, so that app finds its history as it left it.
 Taking such a change back is a new change of this program: what was saved goes to its path by the edits that every command uses, so a preview, a stop halfway, undo and redo work as for any other. Which ones were taken back is known
 from this program's own changes. It is offered for a removal, an update, a mended header and who may start a skill, each for the whole Mac and for one copy, and only when all of this agrees:
 
-- what is at the path now has the hash that the record has for after the change (`disk.earlier_hash`), and so has the file beside it for Codex;
+- what is at the path now has the hash that the record has for after the change (`disk.earlier_hash`), and so has the file beside it for Codex. It is asked once more when the edits are ready, so a file saved meanwhile stays;
 - what was saved has the hash that the record has for before it;
-- the path is the folder of that skill, where an agent looks;
-- the record of `npx skills` says what it said after the change;
-- no later change of either program for the same skill stands.
+- the path is the folder of that skill, where an agent looks, and no folder above it is a link that somebody put there since;
+- the record of `npx skills` is of version 3 and says what it said after the change;
+- the record itself does not mark the change as one that cannot go back, and both histories can be read;
+- no later change of either program for the same skill stands, under the name of its folder or the one in its header.
 
 Anything else in a record, a word that is not known too, makes the change one to look at, and `why` says what does the same where something does. A review date has nothing to go back to, since none is kept here.
 [earlier.py](../checks/earlier.py) runs all four on records that version 0.5.6 wrote.
