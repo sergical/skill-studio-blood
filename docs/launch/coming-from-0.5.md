@@ -21,10 +21,11 @@ An old command tells you the new one, where there is one:
 | `listing` | `limit AGENT` |
 | `park`, `unpark` | `set NAME off`, `set NAME auto` |
 | `turn-off`, `turn-on` | `set NAME off --agent AGENT`, `set NAME auto --agent AGENT` |
-| `invocation` | `set NAME auto` or `set NAME ask` |
+| `invocation` | `show NAME`, and `set NAME auto` or `set NAME ask` |
 | `fork` | `own NAME` |
 | `pack` | `sources`, and the name of a source in `add`, `update` and `remove` |
-| `events`, `restore`, `recovery` | `history`, `undo ID` |
+| `events`, `restore` | `history`, `undo ID` |
+| `recovery` | `history`, and `undo ID` or `undo ID --let-go` |
 | `eval DRAFT --prepare FOLDER` | `eval ./DRAFT FOLDER` |
 | `add`, `update`, `outdated`, `remove`, `fix`, `undo`, `mcp` | the same names |
 | `review`, `extras`, `served-skills`, `telemetry`, `feedback`, `report-problem` | gone |

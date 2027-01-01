@@ -9,7 +9,7 @@ const PACK_FILE: u64 = 16 * 1024 * 1024
 
 /// Follow internal links into plain files so the pack stands alone. A link
 /// cannot bring in git's private files, leave the skill, or revisit a parent.
-/// The folders `but` in it stay out.
+/// What lies in the folders `but`, real paths, stays out, also when a link leads there.
 fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str>, but: Vec<str>) -> str needs { disk.Read, std.sys.Fs } fails { std.sys.IoError } {
     if parents.contains(dir) { return "A link leads back into ${dir}." }
     let chain = parents.clone()
@@ -19,8 +19,9 @@ fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str
     for e in entries {
         if disk.litter().any({ n => std.text.lower(n) == std.text.lower(e.name) }) { continue }
         let (source, to) = (std.path.join(dir, e.name), std.path.join(into, e.name))
-        if but.contains(source) { continue }
+        if but.any({ x => within(source, x) }) { continue }
         let real = disk.Read.resolve(source) catch { std.sys.IoError { kind, .. } => return "Cannot resolve ${source} (${kind}). Check for a broken link or a loop." }
+        if but.any({ x => within(real, x) }) { continue }
         if !within(real, root) || std.text.lower(real[root.len()..]).split("/").contains(".git") { return "A link at ${source} leads outside the skill or into .git. Put the file itself there before exporting." }
         let st = disk.Read.stat(real) catch { std.sys.IoError { kind, .. } => return "Cannot read ${source} (${kind}). Check the file or its link target." }
         if st.kind is .Dir {
@@ -111,6 +112,12 @@ fn check_packed(pack: Pack, start: u64, name: str, names: Vec<str>, who: Vec<age
     if found { "" } else { "The folder for ${name} has no SKILL.md." }
 }
 
+/// Why a skill that comes from `of` is not copied out: its source is reported, or what says where it comes from cannot be read.
+fn not_to_copy<T>(r: Run, a: Look, of: sources.Origins, name: str) -> Option<answer.Answer<T>> {
+    if of.sources.any({ s => s.reported_source == .Some(true) }) { return .Some(answer.refused(.Failed, "${name} cannot be copied out. ${REPORTED} ${CAUTION}")) }
+    if of.uncertain.is_empty() { .None } else { .Some(answer.refused(.Failed, "Cannot verify every source of ${name}. Check the installer records before copying it out.\n${std.text.join(of.unread.map { u => closed(u, a.agents, r.home) }, "\n")}")) }
+}
+
 /// The folder of the installed skill `name` that may be copied out of this Mac's skills, or why not.
 fn copyable<T>(r: Run, a: Look, from: sources.Origins, name: str, here: bool) -> Result<str, answer.Answer<T>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
     let entries = a.facts.entries.filter { e => is_called(a, e, name) && of_repo(a, e) == here }
@@ -122,11 +129,8 @@ fn copyable<T>(r: Run, a: Look, from: sources.Origins, name: str, here: bool) ->
     let folder = foremost(a, entries.map { e => behind(a, e) }, name)
     if here && !change.under(folder, a.facts.root, false) { return .Err(answer.refused(.Failed, "The copy of ${name} that this repo names lies outside it. Choose a skill inside the repo.")) }
     let of = from.of_skill(folder, "")
-    if of.sources.any({ s => s.reported_source == .Some(true) }) { return .Err(answer.refused(.Failed, "${name} cannot be copied out. ${REPORTED} ${CAUTION}")) }
+    if not_to_copy<T>(r, a, of, name) is .Some(no) { return .Err(no) }
     if of.sources.any({ s => s.installer.has_plugins() || s.installer is .ClaudeCode }) { return .Err(answer.refused(.Failed, "${name} comes with an agent or a plugin. Choose a separately installed skill.")) }
-    if !of.uncertain.is_empty() {
-        return .Err(answer.refused(.Failed, "Cannot verify every source of ${name}. Check the installer records before copying it out.\n${std.text.join(of.unread.map { u => closed(u, a.agents, r.home) }, "\n")}"))
-    }
     .Ok(folder)
 }
 

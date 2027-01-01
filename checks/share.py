@@ -315,6 +315,9 @@ def privacy():
             assert "share" not in data and data["cannot_share"], data
         if "reported-source" in source:
             assert ask(home, "export", "pack", "notes", code=1)["data"] is None
+            write(home / "cases/hi/prompt.md", "Hi\n"); write(home / "cases/hi/graders/a.md", "---\ntype: llm\n---\nPASS\n")
+            for name in ("notes", "./.agents/skills/notes"):
+                assert "reported" in ask(home, "eval", name, "pack", "--cases", "cases", code=1)["said"]
             lock = home / ".agents/agents.lock"
             write(lock, "[skills.notes")
             npx = home / ".agents/.skill-lock.json"
