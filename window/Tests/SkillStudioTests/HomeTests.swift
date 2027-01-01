@@ -199,7 +199,7 @@ extension LibraryTests {
         let uses = try #require(try await told("uses")["uses"] as? [[String: Any]])
         let problems = try #require(try await told("look")["problems"] as? [[String: Any]])
         // One whose list had no room, one whose list is not here, one without a limit, and one without a history.
-        for agent in ["claude", "codex", "pi", "cursor"] {
+        for agent in ["claude", "codex", "pi", "grok"] {
             browser.shelf = .agent(agent)
             #expect(browser.chosen == nil && home.room(of: agent) == nil)
             await browser.reread()
@@ -218,9 +218,9 @@ extension LibraryTests {
             if let given { #expect(given.whole + given.cut + given.capped + given.byName == given.skills && given.writtenAt != nil) }
 
             let its = uses.filter { $0["agent"] as? String == agent }.compactMap { $0["skill"] as? String }
-            #expect(browser.activity.byAgent[agent] == (agent == "cursor" ? nil : its.count.formatted()))
+            #expect(browser.activity.byAgent[agent] == (agent == "grok" ? nil : its.count.formatted()))
             #expect(Dictionary(uniqueKeysWithValues: (browser.activity.skillsByAgent[agent] ?? []).map { ($0.id, $0.found) }) == Dictionary(its.map { ($0, 1) }, uniquingKeysWith: +))
-            if agent == "cursor" { #expect(browser.activity.heard.first { $0.id == agent }?.why != nil) }
+            if agent == "grok" { #expect(browser.activity.heard.first { $0.id == agent }?.why != nil) }
 
             let named = home.needs(of: agent).flatMap { item -> [String] in if case .need(let those) = item { those.map { "\($0.kind) \($0.name ?? "")" } } else { [] } }
             let stops = problems.filter { ($0["agents"] as? [String] ?? []).contains(agent) && $0["kind"] as? String != "list" }.map { "\($0["kind"] as? String ?? "") \($0["name"] as? String ?? "")" }
@@ -229,11 +229,11 @@ extension LibraryTests {
 
         browser.open(try #require(browser.shown.first).id)
         let ran = (try runs("look"), try runs("limit"), try runs("uses"))
-        #expect(browser.page == nil && browser.wayBack?.id == "cursor")
+        #expect(browser.page == nil && browser.wayBack?.id == "grok")
         await browser.reread()
         #expect(try (runs("look"), runs("limit"), runs("uses")) == ran)
         browser.goBack()
-        #expect(browser.page == .agent("cursor") && browser.wayBack == nil)
+        #expect(browser.page == .agent("grok") && browser.wayBack == nil)
     }
     @Test func `a change made on the page of an agent is said there, and from elsewhere Undo and Redo lead back to that page`() async throws {
         try await addNeeds()

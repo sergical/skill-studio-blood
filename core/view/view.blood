@@ -14,7 +14,7 @@ pub enum Rule {
     /// Another skill with the same name comes first for this agent. `by` is that skill's folder.
     Hidden { by: str }
     Broken { why: str }
-    /// For OpenCode: only some of its own agents load the skill, and pick it by themselves, or with `ask` only when asked. `by` names them, and the setting.
+    /// Only a part of the agent loads the skill: some of OpenCode's own agents, or one of the two programs of Grok Build. It picks it by itself, or with `ask` only when asked. `by` names the part, and what keeps the skill from the rest.
     InSome { by: str, ask: bool }
     /// The agent leaves out what the current folder has for it, `until` the person trusts the repo there.
     LeftOut { until: str }
@@ -118,9 +118,15 @@ pub fn for_nobody(f: facts.Facts, rows: Vec<Row>, k: u64) -> bool {
 
 /// Agent `a`'s rule for skill `s`, entry `at`, which it calls `name`. `first` holds the skills it met before, by name.
 pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: u64, name: str, first: Map<str, str>) -> Rule {
+    if !a.programs.is_empty() {
+        let each: Vec<Option<Rule>> = a.programs.map { p => if facts.places_of(f, agent, p).contains(f.entries[at].place) { Option<Rule>.Some(rule_of(f, agent, p, s, at, name, first)) } else { Option<Rule>.None } }
+        return of_both(each[0].clone(), each[1].clone())
+    }
     let known = f.names[agent][at].clone()
     if facts.refused(a, s) is .Some(x) { return .Broken { why: x.why } }
     if !a.keeps_same_name && first.lookup_str(name) is .Some(by) { return .Hidden { by } }
+    // The settings of Grok Build's program for the terminal are nothing to its desktop app.
+    if a.id is .GrokApp { return by_files(a, s) }
     if f.unread.find({ u => u.of is .Settings | .RepoSettings && u.agents.contains(agent) }) is .Some(u) { return .Unknown { why: "its settings, ${facts.short(f.home, if u.by.is_empty() { u.path } else { u.by })}, cannot be read: ${u.why}" } }
     if facts.decides(f, f.switches.filter { w => w.agent == agent }, a, agent, at) is .Some(w) {
         let by = set_by(f, w, known)
@@ -137,6 +143,30 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
     // Named by the setting that lets the first of them, or else by the one that keeps another from it.
     let by = if loads[0].1 is .Some(_) { loads[0].1.clone() } else { each[each.find_index { x => x.1 is .Some(w) && w.value == "off" } ?? 0].1 }
     .InSome { by: "only in its own agent${if loads.len() == 1 { "" } else { "s" }} ${std.text.join(loads.map { x => x.0.clone() }, ", ")}${if by is .Some(w) { " (${set_by(f, w, known)})" } else { "" }}", ask: rule is .WhenAsked { .. } }
+}
+
+/// How far a skill reaches under `rule`, for which of two goes further.
+fn reach(rule: Rule) -> u64 { match state(rule) { .Some(.Auto) => 3, .Some(.Ask) => 2, .Some(.Off) => 1, .None => 0 } }
+
+/// The rule of Grok Build where both its programs are, out of that of its program for the terminal and that of its desktop app, `None` for one that does not read the skill's folder. While one of them has the skill, Grok Build does.
+fn of_both(terminal: Option<Rule>, app: Option<Rule>) -> Rule {
+    let (.Some(t), .Some(d)) = (terminal.clone(), app.clone()) else {
+        let rule = terminal.clone() ?? app.clone() ?? Rule.Offered
+        if !(state(rule) is .Some(.Auto | .Ask)) { return rule }
+        return .InSome { by: if terminal is .Some(_) { "only in its program for the terminal" } else { "only in its desktop app" }, ask: state(rule) == .Some(.Ask) }
+    }
+    // What cannot be read is not known, whatever the app does.
+    if t is .Unknown { .. } || state(t) == state(d) { return t }
+    let (most, by, other, rest) = if reach(t) > reach(d) { (t, "its program for the terminal", "its desktop app", d) } else { (d, "its desktop app", "its program for the terminal", t) }
+    if most is .Off { .. } { return most }
+    let why = match rest {
+        .Off { by } => "off by ${by}",
+        .Hidden { .. } => "another skill of this name comes first",
+        .Broken { why } => why,
+        .LeftOut { until } => "left out ${until}",
+        _ => "only when asked",
+    }
+    .InSome { by: "only in ${by} (in ${other}: ${why})", ask: most is .WhenAsked { .. } }
 }
 
 /// Agent `a`'s rule for skill `s` by what stands in the skill's own folder, when no setting is about it: always so for a plugin's skill.
@@ -156,9 +186,24 @@ pub fn by_files(a: agents.Agent, s: facts.Skill) -> Rule {
 
 /// One row per skill the agent reaches on disk, in the order the agent prefers its folders.
 fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>) {
+    if a.programs.is_empty() { program_rows(f, agent, a, mut rows); return }
+    let (terminal, app): (Vec<Row>, Vec<Row>) = ([], [])
+    program_rows(f, agent, a.programs[0], mut terminal)
+    program_rows(f, agent, a.programs[1], mut app)
+    let met: Vec<u64> = []
+    for r in terminal {
+        let at = app.find_index { x => x.entry == r.entry || (f.entries[x.entry ?? 0].skill is .Some(k) && f.entries[r.entry ?? 0].skill == .Some(k)) }
+        if at is .Some(i) { met.push(i) }
+        rows.push(Row { rule: .Some(of_both(r.rule, if at is .Some(i) { app[i].rule } else { .None })), ..r.clone() })
+    }
+    for i in 0..app.len() { if !met.contains(i) { rows.push(Row { rule: .Some(of_both(.None, app[i].rule)), ..app[i].clone() }) } }
+}
+
+/// The same for one program of it, whose row is `a`.
+fn program_rows(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>) {
     let first: Map<str, str> = Map.new()
     let met: Vec<u64> = []
-    for place in f.reads[agent] {
+    for place in facts.places_of(f, agent, a) {
         let from: From = if f.places[place].project { .Project } else { .Global }
         for entry in 0..f.entries.len() {
             let e = f.entries[entry]
@@ -175,9 +220,9 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
             let s = f.skills[skill]
             let known = f.names[agent][entry]
             let name = if a.id is .Grok { known.clone() } else if a.names_by_folder || s.name.is_empty() || (a.id is .Pi && s.flaws.any({ x => x.key == "name" && x.by.contains(.OpenCode) })) { e.name.clone() } else { s.name.clone() }
-            let way = f.ways.find { w => w.agent == agent && w.place == place }
+            let way = f.ways.find { w => w.agent == agent && w.place == place && facts.walks(f, a, w) }
             let path = "${if way is .Some(w) { w.path } else { "" }}${e.path[f.places[place].path.len()..e.path.len()]}/"
-            let left = !f.shut[agent].is_empty() && way is .Some(w) && w.project
+            let left = !f.shut[agent].is_empty() && !a.trust.is_empty() && way is .Some(w) && w.project
             let rule: Rule = if left { .LeftOut { until: f.shut[agent].clone() } } else if a.id is .Grok && agents.left_out(path, name) { .Broken { why: "Grok Build takes a skill of this name in another agent's folder for one that agent came with, and leaves it out" } } else { rule_of(f, agent, a, s, entry, name, first) }
             // pi leaves out what its settings turn off before it looks for two of one name, so the next copy may have the name.
             if !(rule is .Broken { .. } | .Hidden { .. } | .LeftOut { .. }) && !(a.id is .Pi && rule is .Off { .. }) { first.insert(name.clone(), s.folder.clone()) }

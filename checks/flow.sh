@@ -65,16 +65,16 @@ ran() { printf '{"timestamp":"%s","type":"event_msg","payload":{"type":"item_com
   ran "cat $home/.agents/skills/pdf/SKILL.md"; } > "$codex/rollout-2026-12-01T10-00-00-x1.jsonl"
 { printf '{"timestamp":"%s","type":"session_meta","payload":{"id":"x2","session_id":"x1","cwd":"%s","cli_version":"0.180.0"}}\n' "$now" "$work"
   ran "cat $home/.agents/skills/pdf/SKILL.md"; ran "sed -n 1,40p $home/.agents/skills/notes/SKILL.md"; } > "$codex/rollout-2026-12-01T10-05-00-x2.jsonl"
-# pi opens notes' file with its read tool. Cursor opens pdf's, the file of its project's skill deploy, and
-# the file of a skill that only pi can load, which is no use by Cursor.
+# pi opens notes' file with its read tool. The desktop app of Grok Build opens pdf's, the file of its project's skill deploy, and
+# the file of a skill that only pi can load, which is no use by Grok Build.
 pilogs="$home/.pi/agent/sessions/--$(printf %s "${work#/}" | tr / -)--"
-cursorlogs="$home/.cursor/projects/$(printf %s "${work#/}" | sed -E 's/[^A-Za-z0-9]+/-/g')/agent-transcripts/u1"
-mkdir -p "$pilogs" "$cursorlogs"
+applogs="$home/.cursor/projects/$(printf %s "${work#/}" | sed -E 's/[^A-Za-z0-9]+/-/g')/agent-transcripts/u1"
+mkdir -p "$pilogs" "$applogs"
 { printf '{"type":"session","id":"p1","cwd":"%s","timestamp":"%s"}\n' "$work" "$now"
   printf '{"type":"message","timestamp":"%s","message":{"role":"assistant","content":[{"type":"toolCall","name":"read","arguments":{"path":"%s"}}]}}\n' "$now" "$home/.agents/skills/notes/SKILL.md"; } > "$pilogs/2026-12-01_p1.jsonl"
 for file in "$home/.agents/skills/pdf/SKILL.md" "$work/.claude/skills/deploy/SKILL.md" "$home/.pi/agent/skills/pionly/SKILL.md"; do
     printf '{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"path":"%s"}}]}}\n' "$file"
-done > "$cursorlogs/u1.jsonl"
+done > "$applogs/u1.jsonl"
 
 # The folder `work` is a repo with two skills of its own: deploy, and its own copy of pdf.
 mkdir -p "$work/.git" "$work/packages/web" "$work/.claude/skills/deploy" "$work/.agents/skills/pdf"
@@ -129,19 +129,19 @@ run | grep -q 'pdf, different content' || fail "the two pdf folders should be li
 # Uses: one session counts once per skill, with typed, called and read apart.
 run | grep -q '^Uses are not counted yet' || fail "before the first count, look should say uses are not counted"
 uses="$(run uses --days all)"
-echo "$uses" | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Cursor)$' || fail "pdf: typed in 1 session, called in 1, read in 3 (Claude Code's Read tool, Codex's cat with its helper, Cursor), 5 sessions"
+echo "$uses" | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Grok Build)$' || fail "pdf: typed in 1 session, called in 1, read in 3 (Claude Code's Read tool, Codex's cat with its helper, Grok Build's app), 5 sessions"
 echo "$uses" | grep -q '^ *3 *0 *1 *2  notes (Claude Code, Codex, pi)$' || fail "notes: called by a helper agent, read by Codex's sed -n and by pi; ls, git diff, a source repo's copy and a continued session's copy are no uses"
-echo "$uses" | grep -q '^ *1 *0 *0 *1  deploy (Cursor)$' || fail "Cursor opening the file of its project's skill should count as a use"
-echo "$uses" | grep -q 'pionly (' && fail "Cursor opening a skill only pi can load is not a use of it"
+echo "$uses" | grep -q '^ *1 *0 *0 *1  deploy (Grok Build)$' || fail "Grok Build opening the file of its project's skill should count as a use"
+echo "$uses" | grep -q 'pionly (' && fail "Grok Build opening a skill only pi can load is not a use of it"
 echo "$uses" | grep -q 'compact' && fail "/compact is the agent's own command, so it should not be listed"
-echo "$uses" | grep -q '^Unknown for Grok Build: it left no history' || fail "an agent with no history should be reported as unknown"
+echo "$uses" | grep -q '^Unknown for Grok Build' && fail "the history of one of its programs is the history of Grok Build"
 echo "$uses" | grep -q '^Unknown for OpenCode: it left no history' || fail "OpenCode without a database should be reported as unknown"
 echo "$uses" | grep -q '^  fresh$' || fail "a skill no session used should be listed as never used"
 run | grep -q '^Uses, counted .* 3 skills were used, the first on .* pdf 5, notes 3, deploy 1\.' || fail "look should show the counts of the last run without reading the logs"
-run show pdf | grep -q '^Used in 5 sessions on this Mac (typed in 1, called in 1, read as a file in 3) by Claude Code, Codex, Cursor' || fail "show should give a skill's uses by kind"
+run show pdf | grep -q '^Used in 5 sessions on this Mac (typed in 1, called in 1, read as a file in 3) by Claude Code, Codex, Grok Build' || fail "show should give a skill's uses by kind"
 # The index is a record: a log that is gone keeps its uses, and a second run reads nothing again.
-rm "$cursorlogs/u1.jsonl"
-run uses --days all | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Cursor)$' || fail "uses from a log that is gone should stay counted"
+rm "$applogs/u1.jsonl"
+run uses --days all | grep -q '^ *5 *1 *1 *3  pdf (Claude Code, Codex, Grok Build)$' || fail "uses from a log that is gone should stay counted"
 ls "$home/.agents/skill-studio-blood/uses/"*.json >/dev/null || fail "uses should keep its index under ~/.agents/skill-studio-blood/uses"
 echo "ok: uses by four agents, read as a file, and the kept index all behave"
 
@@ -152,7 +152,7 @@ echo "$seen" | grep -q 'Did not fit for Claude Code: 1 descriptions were cut (pd
 echo "$seen" | grep -q '^What limits Claude Code.s list: skill-studio limit claude$' || fail "a list that was cut should come with the command that says what limits it"
 echo "$seen" | grep -q 'Codex gave every skill by name only' || fail "Codex's names-only list should be said once, not as a full list"
 echo "$seen" | grep -q "Changed since pi's session: pdf, pionly, fresh, lint" || fail "a skill made after pi's session should be reported as changed since"
-echo "$seen" | grep -q 'Not known what OpenCode, Cursor, Grok Build gave the model' || fail "agents with no list should be said to be unknown"
+echo "$seen" | grep -q 'Not known what OpenCode, Grok Build gave the model' || fail "agents with no list should be said to be unknown"
 echo "$seen" | grep -q 'Rule and list disagree' && fail "no rule should disagree with these lists"
 [ "$(printf %s "$seen" | wc -c)" -lt 2048 ] || fail "look should answer in under 2 KB"
 run_in "$work" show vercel:deploy | grep -q '^Claude Code: known from its list alone (plugin vercel); given with its description' || fail "a plugin's skill should have a row from the list alone"
@@ -169,11 +169,11 @@ run show deploy >/dev/null && fail "a repo's skill should not be seen from the h
 # From a folder below the repo's root, the agents that look in the folders above still see the repo's skills.
 web="$work/packages/web"
 run_in "$web" show deploy | grep -q "^Claude Code: on its own.*work/.claude/skills/deploy (this folder's)" || fail "Claude Code reads .claude/skills in every folder up to the repo's root"
-run_in "$web" show deploy | grep -q '^Cursor' && fail "Cursor is not known to look in the folders above"
+run_in "$web" show deploy | grep -q '^Grok Build: on its own, only in its program for the terminal' || fail "the desktop app of Grok Build is not known to look in the folders above"
 [ "$(run_in "$web" show pdf | grep -c '^Codex: on its own')" = 2 ] || fail "Codex reads .agents/skills in every folder up to the repo's root"
 # A skill one folder deeper is seen by the agents that look inside grouping folders.
 run show lint | grep -q '^Codex: on its own' || fail "Codex finds a skill inside a folder that groups skills"
-run show lint | grep -q '^Cursor: on its own' || fail "Cursor finds a skill one folder deeper"
+run show lint | grep -q '^Grok Build: on its own;' || fail "both programs of Grok Build find a skill one folder deeper"
 run_in "$work" set deploy ask | grep -q "only when asked in this folder's copy" || fail "set ask on a repo's skill should edit the repo's copy"
 grep -q 'disable-model-invocation: true' "$work/.claude/skills/deploy/SKILL.md" || fail "the repo's SKILL.md should hold the ask setting"
 [ ! -e "$home/.agents/wants.toml" ] || fail "a repo's skill must store no wish in ~/.agents/wants.toml"
@@ -300,14 +300,13 @@ grep -q '^name = "pdf"$' "$home/.codex/config.toml" || fail "Codex's off setting
 grep -q '"pdf": "deny"' "$home/.config/opencode/opencode.json" || fail "set pdf off should write OpenCode permission.skill deny"
 grep -q '"!pdf"' "$home/.pi/agent/settings.json" || fail "set pdf off should write pi's !pdf in settings.json skills"
 grep -q 'disabled = \["pdf"\]' "$home/.grok/config.toml" || fail "set pdf off should write Grok Build [skills].disabled"
-grep -q '^user-invocable: false$' "$home/.agents/skills/pdf/SKILL.md" || fail "Cursor has no off setting, so set pdf off should hide pdf by two lines of its header"
+grep -q '^user-invocable: false$' "$home/.agents/skills/pdf/SKILL.md" || fail "the desktop app of Grok Build has no off setting, so set pdf off should hide pdf by two lines of its header"
 
 run show pdf | grep -q '^Codex: off' || fail "show should say Codex is off from its own setting"
 run_in "$work" show pdf | grep -q "^Codex: off.*work/.agents/skills/pdf" || fail "Codex's off setting goes by name, so the repo's own pdf should be off too"
 run show pdf | grep -q '^OpenCode: off' || fail "show should say OpenCode is off from its own setting"
 run show pdf | grep -q '^pi: off' || fail "show should say pi is off from its own setting"
-run show pdf | grep -q '^Grok Build: off' || fail "show should say Grok Build is off from its own setting"
-run show pdf | grep -q '^Cursor: off' || fail "show should say Cursor is off by the header"
+run show pdf | grep -q '^Grok Build: off' || fail "show should say Grok Build is off once both its programs are"
 msg="$(run set pdf off)"
 echo "$msg" | grep -q "paths moved" && fail "set off must not say paths moved"
 # A settings file that only its owner may read stays so when the program writes it again.
@@ -324,7 +323,7 @@ for file in .claude/settings.json .codex/config.toml .config/opencode/opencode.j
     grep -q 'pdf' "$home/$file" && fail "set auto should take pdf out of ~/$file"
 done
 grep -q '^pdf = "auto"' "$home/.agents/wants.toml" || fail "set auto is a choice like the others and should be stored"
-for agent in 'Claude Code' Codex OpenCode Cursor 'Grok Build'; do
+for agent in 'Claude Code' Codex OpenCode 'Grok Build'; do
     run show pdf | grep -q "^$agent: on its own" || fail "after set auto, $agent should offer pdf on its own"
 done
 run show pdf | grep -q '^pi: on its own.*\.pi/agent/skills/pdf' || fail "after set auto, pi should offer its own pdf"
@@ -357,12 +356,9 @@ run set pdf off --agent pi >/dev/null || fail "set pdf off --agent pi should suc
 grep -q '"!pdf"' "$home/.pi/agent/settings.json" || fail "--agent pi should write !pdf"
 run undo >/dev/null
 
-run set pdf off --agent grok >/dev/null || fail "set pdf off --agent grok should succeed"
-grep -q 'disabled' "$home/.grok/config.toml" || fail "--agent grok should write [skills].disabled"
-run undo >/dev/null
-
-run set pdf off --agent cursor | grep -q 'pdf cannot be off for Cursor alone' || fail "--agent cursor should be refused with the reason"
-[ "$(snapshot)" = "$before2" ] || fail "the refused --agent cursor must change nothing"
+# The desktop app of Grok Build is here too and has no such setting: while it has the skill, Grok Build has it.
+run set pdf off --agent grok | grep -q 'pdf cannot be off for Grok Build alone' || fail "--agent grok should be refused with the reason where the desktop app is"
+[ "$(snapshot)" = "$before2" ] || fail "the refused --agent grok must change nothing"
 
 # remove PATH takes a dead link or a second copy, and refuses the only copy of a skill, naming the command for the skill.
 mkdir -p "$home/.cursor/skills"
@@ -389,6 +385,8 @@ echo "ok: each agent's off setting, set auto taking them out, a setting through 
 h=""
 # The folder of every agent is there: one whose folder is not does not count, so nothing is shown or written for it.
 new_home() { h="$home/case-$1"; mkdir -p "$h/.claude" "$h/.codex" "$h/.config/opencode" "$h/.pi/agent" "$h/.cursor" "$h/.grok"; }
+# Without the desktop app Grok Build has a setting of its own that turns a skill off.
+no_app() { rmdir "$h/.cursor"; }
 r() { ( cd "$h" && HOME="$h" "$bin" "$@" 2>&1 ); }
 skill() { mkdir -p "$h/$1"; printf -- '---\nname: %s\ndescription: About %s.\n---\n' "$2" "$2" > "$h/$1/SKILL.md"; }
 
@@ -437,8 +435,8 @@ r uses --days all | grep -q '^ *1 *0 *0 *1  pdf ' || fail "uses counted before a
 new_home reach; skill .codex/skills/pdf convert; skill .claude/skills/pdf pdf; skill .pi/agent/skills/solo solo
 r set convert off --agent claude | grep -q 'Claude Code does not load convert' || fail "off for an agent that does not read the skill should be refused"
 [ ! -e "$h/.claude/settings.json" ] || fail "Claude Code's other skill in a folder of the same name must stay on"
-r set solo off --agent cursor >/dev/null && fail "Cursor cannot load a skill only pi reads"
-grep -q 'disable-model-invocation' "$h/.pi/agent/skills/solo/SKILL.md" && fail "a skill Cursor cannot load must not be edited for Cursor"
+r set solo ask --agent grok >/dev/null && fail "Grok Build cannot load a skill only pi reads"
+grep -q 'disable-model-invocation' "$h/.pi/agent/skills/solo/SKILL.md" && fail "a skill Grok Build cannot load must not be edited for Grok Build"
 # A name in a header comes before the same name on another skill's folder.
 r set pdf ask >/dev/null
 grep -q 'disable-model-invocation' "$h/.codex/skills/pdf/SKILL.md" && fail "a command for pdf must not reach the skill convert in a folder called pdf"
@@ -451,7 +449,7 @@ r apply | grep -q '^Everything already matches' || fail "apply after set ask by 
 # Linked and private files. A header that is a link out of its skill's folder is not this skill's alone to
 # edit: the command is refused, and the link, the file and its mode stay. Permission bits stay as they are,
 # and a file that cannot be read or written is left alone.
-new_home modes; skill .agents/skills/priv priv; skill .agents/skills/pdf pdf; mkdir -p "$h/src" "$h/.codex" "$h/.claude/skills" "$h/.grok"
+new_home modes; skill .agents/skills/priv priv; skill .agents/skills/pdf pdf; mkdir -p "$h/src" "$h/.codex" "$h/.claude/skills" "$h/.grok"; no_app
 ln -s ../../.agents/skills/pdf "$h/.claude/skills/pdf"
 mv "$h/.agents/skills/priv/SKILL.md" "$h/src/priv.md"; chmod 600 "$h/src/priv.md"; ln -s ../../../src/priv.md "$h/.agents/skills/priv/SKILL.md"
 r set priv ask | grep -q "outside the skill's own folder" || fail "set ask through a header that links out of its skill's folder should be refused"
@@ -531,7 +529,7 @@ echo "ok: what the review found stays fixed: wishes that clash, names per agent,
 claude_read() { printf '{"type":"assistant","sessionId":"%s","cwd":"%s","timestamp":"2026-12-01T12:00:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Read","input":{"file_path":"%s"}}]}}\n' "$1" "$h" "$2"; }
 
 # The skill's name in another section of a settings file is not the setting, in a change or in its undo.
-new_home section; skill .agents/skills/pdf pdf; mkdir -p "$h/.grok"
+new_home section; skill .agents/skills/pdf pdf; mkdir -p "$h/.grok"; no_app
 printf '[skills]\ndisabled = []\n\n[tools]\ndisabled = ["pdf"]\n' > "$h/.grok/config.toml"; cp "$h/.grok/config.toml" "$h/grok.was"
 r set pdf off --agent grok | grep -q 'pdf is off for Grok Build' || fail "set off for Grok Build should work beside a tools list that names pdf"
 [ "$(grep -c '"pdf"' "$h/.grok/config.toml")" = 2 ] || fail "the tools list must keep pdf, and the skills list gets it"
@@ -563,9 +561,9 @@ grep -rl 'dummy-s3cret' "$h/.agents" | while read -r f; do [ "$(stat -f %Lp "$f"
 grep -q 'dummy-s3cret' "$h"/.agents/skill-studio-blood/changes/*/change.json && fail "the record of a change must not hold other lines of the file"
 [ "$(stat -f %Lp "$h/.agents/skill-studio-blood/changes")" = 700 ] || fail "the folder of changes should be private"
 
-# A skill only Cursor reads, a home folder and a skill with letters beyond ASCII: no crash.
-new_home cursor-only; skill .cursor/skills/pdf pdf
-r set pdf off | grep -q '^  Cursor: off' || fail "set off for a skill only Cursor reads should answer how Cursor stands"
+# A skill only Grok Build reads, a home folder and a skill with letters beyond ASCII: no crash.
+new_home grok-only; skill .cursor/skills/pdf pdf
+r set pdf off | grep -q '^  Grok Build: off' || fail "set off for a skill only Grok Build reads should answer how it stands"
 new_home 'hôme'; skill .agents/skills/français français
 r set français off --agent codex | grep -q 'off for Codex' || fail "set off should work in a home folder with a letter beyond ASCII"
 r >/dev/null || fail "look should work after that"
@@ -667,7 +665,7 @@ grep -q 'disable-model-invocation' "$h/.agents/skills/pdf/SKILL.md" && fail "an 
 r apply | grep -q '^Everything already matches' || fail "a second apply should find nothing to do"
 
 # Settings in more spellings: a list over several lines, a single-quoted path, a header with Windows line ends.
-new_home lists; mkdir -p "$h/.grok" "$h/.codex" "$h/.agents/skills/pdf"
+new_home lists; mkdir -p "$h/.grok" "$h/.codex" "$h/.agents/skills/pdf"; no_app
 printf -- '---\r\nname: pdf\r\ndescription: About pdf.\r\n---\r\nText\r\n' > "$h/.agents/skills/pdf/SKILL.md"
 printf '[skills]\ndisabled = [\n  "pdf",\n]\n' > "$h/.grok/config.toml"
 printf "[[skills.config]]\npath = '%s/.agents/skills/pdf/SKILL.md'\nenabled = false\n" "$h" > "$h/.codex/config.toml"
@@ -707,7 +705,7 @@ changes() { echo "$h/.agents/skill-studio-blood/changes"; }
 unfinish() { d="$(changes)/$1"; rec="$(ls "$d" | grep '^turn\.[0-9]*\.kept$' | sort -t. -k2 -n | tail -1)"; mv "$d/$rec" "$d/${rec%.kept}"; mv "$d" "$(changes)/${1%.undone}$2"; }
 
 # A table whose name is in quotes is another table, and a row written inside a string is text.
-new_home tables; skill .agents/skills/pdf pdf; mkdir -p "$h/.grok" "$h/.codex"; file="$h/.agents/skills/pdf/SKILL.md"
+new_home tables; skill .agents/skills/pdf pdf; mkdir -p "$h/.grok" "$h/.codex"; file="$h/.agents/skills/pdf/SKILL.md"; no_app
 printf '[skills]\n\n[tools."local"]\ndisabled = ["x"]\n' > "$h/.grok/config.toml"
 r set pdf off --agent grok >/dev/null || fail "off for Grok Build should work beside a table with a quoted name"
 toml "$h/.grok/config.toml" 'd == {"skills": {"disabled": ["pdf"]}, "tools": {"local": {"disabled": ["x"]}}}' || fail "Grok Build's off list must be the one under [skills], and the other table's list must stay"
@@ -814,14 +812,14 @@ printf '[skills]\nbare = { codex = "off" }\n' > "$h/.agents/wants.toml"
 r apply > "$h/out.txt" && fail "apply should not report success for a wish it cannot meet"
 grep -q 'bare for Codex, which does not load the skill' "$h/out.txt" || fail "apply should name the wish it cannot meet"
 
-# A preview shows the key, not the line. Off for Cursor twice says how Cursor stands.
+# A preview shows the key, not the line. Off for Grok Build twice says how it stands.
 new_home preview; skill .claude/skills/pdf pdf; skill .cursor/skills/note note
 printf '{"env":{"TOKEN":"s3cret"},"skillOverrides":{}}' > "$h/.claude/settings.json"
 r set pdf off --preview > "$h/out.txt"
 grep -q 's3cret' "$h/out.txt" && fail "a preview must not print other settings"
 grep -q 'skillOverrides.pdf: not set -> "off"' "$h/out.txt" || fail "a preview should name the key and its values"
 r set note off >/dev/null; r set note off > "$h/out.txt"
-grep -q 'note already stands as asked' "$h/out.txt" && grep -q '^  Cursor: off' "$h/out.txt" || fail "the answer should say how Cursor stands"
+grep -q 'note already stands as asked' "$h/out.txt" && grep -q '^  Grok Build: off' "$h/out.txt" || fail "the answer should say how Grok Build stands"
 
 # Uses: a name two agents use for different skills counts for the agent that used it, and an empty log gives no date.
 new_home sharedname; skill .claude/skills/manual pdf; skill .codex/skills/guide manual; mkdir -p "$h/.claude/projects/-w"
@@ -842,7 +840,7 @@ d = json.load(open(sys.argv[1]), object_pairs_hook=once); sys.exit(0 if eval(sys
 policy_is() { ruby -ryaml -e 'exit(YAML.load_file(ARGV[0])["policy"]["allow_implicit_invocation"].to_s == ARGV[1] ? 0 : 1)' "$@"; }
 
 # Off for every agent goes by the name each agent's own settings use, for each agent on this Mac: also for one whose only copy is in a repo.
-# set auto clears every copy again, also the one Cursor does not get to see.
+# set auto clears every copy again, also the one Grok Build does not get to see.
 new_home everywhere; mkdir -p "$h/.claude" "$h/work/.git"; skill .agents/skills/paper pdf; skill .codex/skills/paper pdf; skill work/.claude/skills/paper pdf
 r set pdf off >/dev/null || fail "set off for a skill in a folder of another name should work"
 rin work show pdf | grep -q '^Claude Code: off' || fail "off for every agent should hold for Claude Code, which has the skill only in a repo"
@@ -1686,10 +1684,18 @@ printf '{ "permission": { "skill": { "*": "allow" } } }\n' > "$h/more.json"
 OPENCODE_CONFIG="$h/more.json" r set pdf off --agent opencode > "$h/out.txt" && fail "off must be refused while a later file says on"
 unset OPENCODE_CONFIG
 grep -q 'Another setting still decides: pdf is on .*more.json' "$h/out.txt" && cmp -s "$h/.config/opencode/opencode.jsonc" "$h/was" || fail "the refusal names the setting that decides, and writes nothing"
-r show cur | grep -q '^Grok Build: on its own' || fail "Grok Build reads Cursor's folder"
+r show cur | grep -q '^Grok Build: on its own;' || fail "both programs of Grok Build read .cursor/skills"
 printf '[compat.cursor]\nskills = false\n' > "$h/.grok/config.toml"
-r show cur | grep -q '^Grok Build' && fail "Grok Build does not read Cursor's folder once it is told so"
-echo "ok: moved folders, OpenCode's two files, and Cursor's folder for Grok Build"
+r show cur | grep -q '^Grok Build: on its own, only in its desktop app' || fail "once the terminal's settings say so, only the desktop app reads .cursor/skills"
+echo "ok: moved folders, OpenCode's two files, and the folder that both programs of Grok Build read"
+# One agent, two programs. A setting of the terminal is nothing to the desktop app, so Grok Build is off only when both are. When this fails: `view.of_both`.
+new_home two-programs; skill .agents/skills/pdf pdf; printf '[skills]\ndisabled = ["pdf"]\n' > "$h/.grok/config.toml"
+r show pdf | grep -q '^Grok Build: on its own, only in its desktop app (in its program for the terminal: off by \[skills\].disabled' || fail "off in the terminal alone is not off for Grok Build"
+r set pdf off >/dev/null; r show pdf | grep -q '^Grok Build: off' || fail "off for every agent is off in both programs of Grok Build"
+r set pdf auto >/dev/null; rmdir "$h/.cursor"; r set pdf off --agent grok-build | grep -q '^pdf is off for Grok Build\.' || fail "without the desktop app Grok Build alone can have pdf off"
+mkdir "$h/.cursor"; r show pdf | grep -q '^Grok Build: on its own, only in its desktop app' || fail "once the desktop app is there, pdf is on in it"
+rm -r "$h/.grok"; mkdir -p "$h/.grok/build-desktop"; r show pdf | grep -q '^Grok Build: on its own;' || fail "the folder that the desktop app makes in ~/.grok is not the program for the terminal"
+echo "ok: Grok Build is off only when both its programs are"
 
 # Every writing command stopped at every call that changes the disk, and the commands that follow: see cuts.py. It fails when no stop happens.
 cc -dynamiclib -install_name cut.dylib -o "$home/cut.dylib" "$(dirname "$0")/cut.c" || fail "the cut library must build: the stops at every call need a C compiler"

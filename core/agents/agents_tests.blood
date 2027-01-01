@@ -10,7 +10,7 @@ fn row(variables: Vec<(str, str)>, id: Id) -> Agent {
 test "a variable moves an agent's own folder, and no folder it reads of another agent" {
     let codex = row([("CODEX_HOME", "/x/codex")], .Codex)
     assert codex.reads == ["/x/codex/skills", "/h/.agents/skills"] && codex.switch_file == "/x/codex/config.toml" && codex.logs == "/x/codex/sessions"
-    assert row([("CODEX_HOME", "/x/codex"), ("CLAUDE_CONFIG_DIR", "/x/claude")], .Cursor) == row([], .Cursor)
+    assert row([("CODEX_HOME", "/x/codex"), ("CLAUDE_CONFIG_DIR", "/x/claude")], .Grok) == row([], .Grok)
     assert row([("CODEX_HOME", "")], .Codex) == row([], .Codex)
     // OpenCode's own variable goes before the one for every program, and one more names a file that is read last.
     let all: Vec<(str, str)> = [("XDG_CONFIG_HOME", "/x/config"), ("OPENCODE_CONFIG_DIR", "/x/own"), ("OPENCODE_CONFIG", "/x/more.json")]

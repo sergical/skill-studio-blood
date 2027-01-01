@@ -7,7 +7,7 @@ namespace uses
 pub enum Kind { Typed, Called, Read }
 
 /// One recorded use: the skill's name as the agent wrote it, the session, the folder that session was started in, and the time in nanoseconds. The folder is
-/// empty when it is not known: for a Cursor project that is gone and that no record names.
+/// empty when it is not known: for a project of the desktop app of Grok Build that is gone and that no record names.
 /// `source` is what it was read from: the name of a log, or the id of a message of OpenCode. The session is the one it counts for, which can be another's. A use read from
 /// a copy that a fork holds is `copied`, and has the time of the fork.
 /// `repo` is the main folder of the repo the folder was in when the session was first counted, the same one for all its worktrees. It never changes after that: agents remove
@@ -123,7 +123,7 @@ pub struct Roots {
     shared: Vec<str>
     /// The folders that hold its plugins.
     plugins: Vec<str>
-    /// Cursor writes no folder for a session. Its log lies in a folder named after it: `Users-me-src-app`.
+    /// The desktop app of Grok Build writes no folder for a session. Its log lies in a folder named after it: `Users-me-src-app`.
     code: str
     /// Every one of those folders and links could be read. Without that a skill read as a file may not be known as one.
     whole: bool = true
@@ -209,7 +209,7 @@ fn finds(root: str, folder: str, r: Roots, used: u64) -> bool needs { disk.Read 
     true
 }
 
-/// A folder's path as Cursor writes it in the name of a project's folder: its words, joined by `-`.
+/// A folder's path as the desktop app of Grok Build writes it in the name of a project's folder: its words, joined by `-`.
 fn coded(path: str) -> str {
     let out = std.bytes.Bytes.new()
     let gap = false
@@ -280,7 +280,7 @@ pub fn skill_at(path: str, cwd: str, r: Roots) -> Option<str> needs { disk.Read 
         let at = folder.find("/${place}/") ?? folder.len()
         if at == folder.len() { continue }
         let above = folder[0..at].clone()
-        // Cursor writes no folder for a session: the name of its project's folder has to be this folder's.
+        // The desktop app of Grok Build writes no folder for a session: the name of its project's folder has to be this folder's.
         let walks = if i < r.project.len() { r.up.contains(place) } else { !r.up.is_empty() }
         let here = if !r.code.is_empty() { r.code == coded(above) } else { above == cwd || (walks && cwd.starts_with("${above}/") && (r.to_top || !repo_between(above, cwd))) }
         if !here { continue }
@@ -499,8 +499,8 @@ fn pi_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) -> boo
     true
 }
 
-/// Cursor writes neither a time nor a session on a line. The session is in the log's path, and the time is when the log last changed.
-fn cursor_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) -> bool needs { disk.Read } {
+/// The desktop app of Grok Build writes neither a time nor a session on a line. The session is in the log's path, and the time is when the log last changed.
+fn grok_app_line(rec: std.json.Value, s: Session, r: Roots, mut hits: Vec<Hit>) -> bool needs { disk.Read } {
     if text(rec, "role") != "assistant" { return true }
     let .Some(message) = rec.get_view("message") else { return true }
     if message.get_view("content") is .Some(.List { items }) {
@@ -593,17 +593,19 @@ fn add_typed_in_grok(mut hits: Vec<Hit>, typed: Vec<Typed>, dir: str, r: Roots) 
 }
 
 /// A place where an agent keeps its sessions, or kept them before its folder moved. `who` is the agent's number, `logs` the place as the record names it, and `dirs` what is read there.
-/// `before` says that an earlier count read all of it too. `first` is the time from which it can hold all sessions, or 0 when it holds none.
-struct Site { who: u64, logs: str, dirs: Vec<str>, before: bool, first: i64 }
+/// `id` is the program that writes there. `before` says that an earlier count read all of it too. `first` is the time from which it can hold all sessions, or 0 when it holds none.
+struct Site { who: u64, id: agents.Id, logs: str, dirs: Vec<str>, before: bool, first: i64 }
 
-/// What is read for the place `logs` of agent `id`: folders, or the database of OpenCode.
-fn dirs_of(id: agents.Id, logs: str, home: str) -> Vec<str> {
+/// Which program of agent `a` keeps its history in `logs`: of the two of Grok Build the desktop app has this folder, which nothing moves.
+fn writer(a: agents.Agent, logs: str) -> agents.Id { if !(a.id is .Grok | .GrokApp) { a.id } else if logs.ends_with("/.cursor/projects") { .GrokApp } else { .Grok } }
+
+/// What is read for the place `logs` of program `id`: folders, or the database of OpenCode.
+fn dirs_of(id: agents.Id, logs: str) -> Vec<str> {
     let own = std.path.parent(logs) ?? ""
     match id {
         .Codex => [logs.clone(), std.path.join(own, "archived_sessions")],
         .Grok => [logs.clone(), std.path.join(own, SERVICE)],
-        .Cursor => [std.path.join(home, ".cursor/projects")],
-        .Claude | .Pi | .OpenCode => [logs.clone()],
+        .Claude | .Pi | .OpenCode | .GrokApp => [logs.clone()],
     }
 }
 
@@ -613,23 +615,23 @@ const SERVICE: str = "daemon/run"
 /// The number of the agent that `p` is a place of.
 fn number_of(p: Place, who: Vec<agents.Agent>) -> u64 { who.find_index { a => a.name == p.agent } ?? 0 }
 
-/// The agents `who` as places that no count has read.
-fn places_of(who: Vec<agents.Agent>) -> Vec<Place> { who.map { a => Place { agent: a.name.clone(), logs: a.logs.clone(), reads: a.folders(), counted: false } } }
+/// The agents `who` as places that no count has read, one for each program.
+fn places_of(who: Vec<agents.Agent>) -> Vec<Place> { agents.programs_of(who).map { p => Place { agent: p.name.clone(), logs: p.logs.clone(), reads: p.folders(), counted: false } } }
 
 /// Every place to read, of `all`. What two of one agent share, by a link or because they are one, is read once. The first ones go first, so a log keeps its path however an agent is set up
 /// now. `counted` are those that an earlier count read.
-fn sites(all: Vec<Place>, counted: Vec<Place>, who: Vec<agents.Agent>, home: str) -> Vec<Site> needs { disk.Read } {
+fn sites(all: Vec<Place>, counted: Vec<Place>, who: Vec<agents.Agent>) -> Vec<Site> needs { disk.Read } {
     let read: Vec<(u64, str)> = []
     for p in counted {
         let i = number_of(p, who)
-        for dir in dirs_of(who[i].id, p.logs, home) { read.push((i, disk.Read.resolve(dir) ?? dir.clone())) }
+        for dir in dirs_of(writer(who[i], p.logs), p.logs) { read.push((i, disk.Read.resolve(dir) ?? dir.clone())) }
     }
     let out: Vec<Site> = []
     let taken: Vec<(u64, str)> = []
     for p in all {
         let i = number_of(p, who)
-        let at = Site { who: i, logs: p.logs.clone(), dirs: [], before: true, first: 0 }
-        for dir in dirs_of(who[i].id, p.logs, home) {
+        let at = Site { who: i, id: writer(who[i], p.logs), logs: p.logs.clone(), dirs: [], before: true, first: 0 }
+        for dir in dirs_of(at.id, p.logs) {
             let real = (i, disk.Read.resolve(dir) ?? dir.clone())
             if taken.contains(real) { continue }
             at.before = at.before && read.contains(real)
@@ -641,7 +643,7 @@ fn sites(all: Vec<Place>, counted: Vec<Place>, who: Vec<agents.Agent>, home: str
     out
 }
 
-/// A log to read: which agent wrote it, its size and its time, and for Cursor the folder of its project. `site` is the number of the place it lies in, and `who` that of the agent.
+/// A log to read: which agent wrote it, its size and its time, and for the desktop app of Grok Build the folder of its project. `site` is the number of the place it lies in, and `who` that of the agent.
 struct Log { site: u64, who: u64, id: agents.Id, agent: str, path: str, len: u64, modified: i64, roots: Roots, folder: str }
 
 /// What one log gave: the folder its session was started in, empty when it does not say, its uses, the typed names that ran as a command of the agent itself, how many marked lines could not be decoded, whether it could be read, and which file the disk kept from being read, and why.
@@ -653,7 +655,7 @@ fn markers(id: agents.Id) -> (Vec<str>, Vec<str>) {
         .Claude => (["\"Skill\"", "<command-name>", "<local-command-stdout>", "\"commandRun\"", "SKILL.md", LOADED], ["\"tool_use\"", "<command-name>", "<local-command-stdout>", "\"commandRun\"", LOADED]),
         .Codex => (["SKILL.md", "<skill>\\n<name>", "\"namespace\":\"skills\""], ["\"CommandExecution\"", "\"function_call\"", "\"custom_tool_call\"", "<skill>\\n<name>"]),
         .Pi => (["SKILL.md", "<skill name="], ["\"toolCall\"", "<skill name="]),
-        .Cursor => (["SKILL.md"], ["\"tool_use\""]),
+        .GrokApp => (["SKILL.md"], ["\"tool_use\""]),
         .OpenCode => ([], []),
         .Grok => (["SKILL.md", "\"text\":\"/", "\"Skill\""], ["\"user_message_chunk\"", "\"tool_call\"", "\"tool_call_update\""]),
     }
@@ -692,7 +694,7 @@ fn claude_folder(path: str, d: [u8]) -> str needs { disk.Read } {
     first_folder(d)
 }
 
-/// The folder below `at` whose path Cursor writes as `code`, or empty when it is gone. Two paths can have one code: the first is taken.
+/// The folder below `at` whose path the desktop app of Grok Build writes as `code`, or empty when it is gone. Two paths can have one code: the first is taken.
 fn folder_coded(code: str, at: str) -> str needs { disk.Read } {
     for e in disk.Read.list(at) ?? [] {
         let path = std.path.join(at, e.name)
@@ -714,9 +716,9 @@ fn part_after(path: str, name: str) -> str {
     rest[0..rest.find("/") ?? rest.len()].clone()
 }
 
-/// The folder of the project whose logs Cursor keeps below `name`. Cursor's records of the folders it opened, in `opened`, name it also when it is gone, and so do the
+/// The folder of the project whose logs the desktop app of Grok Build keeps below `name`. Its records of the folders it opened, in `opened`, name it also when it is gone, and so do the
 /// terminals it kept beside the logs. Without either, it is looked for on the disk.
-fn cursor_folder(home: str, name: str, opened: Vec<str>) -> str needs { disk.Read } {
+fn grok_app_folder(home: str, name: str, opened: Vec<str>) -> str needs { disk.Read } {
     let code = coded(name)
     let found = opened.filter { f => coded(f) == code }
     if found.len() == 1 { return found[0].clone() }
@@ -738,8 +740,8 @@ fn cursor_folder(home: str, name: str, opened: Vec<str>) -> str needs { disk.Rea
     folder_coded(code, "/")
 }
 
-/// The folders Cursor's app opened, from the record it keeps of each.
-fn cursor_opened(home: str, agent: u64, mut lost: Vec<facts.Unread>) -> Vec<str> needs { disk.Read } {
+/// The folders the desktop app of Grok Build opened, from the record it keeps of each.
+fn grok_app_opened(home: str, agent: u64, mut lost: Vec<facts.Unread>) -> Vec<str> needs { disk.Read } {
     let out: Vec<str> = []
     for app in ["Library/Application Support/Cursor", ".config/Cursor"] {
         let dir = std.path.join(home, "${app}/User/workspaceStorage")
@@ -806,7 +808,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } fails { std.sys.Io
     let parent = s.clone()
     let own_from: u64 = 0
     if log.id is .Claude { s.folder = claude_folder(log.path, d) }
-    if log.id is .Cursor {
+    if log.id is .GrokApp {
         r.code = coded(part_after(log.path, ".cursor/projects"))
         // The logs of its helpers lie below the session's: `agent-transcripts/<session>/subagents/<helper>.jsonl`.
         let id = part_after(log.path, "agent-transcripts")
@@ -846,7 +848,7 @@ fn read_log(log: Log, d: [u8]) -> Scanned needs { disk.Read } fails { std.sys.Io
                     .Claude => claude_line(rec, s, r, mut out.hits, mut typed, mut calls, mut ran, mut loaded),
                     .Codex => codex_line(rec, if start < own_from { parent } else { s }, r, mut out.hits),
                     .Pi => pi_line(rec, s, r, mut out.hits),
-                    .Cursor => cursor_line(rec, s, r, mut out.hits),
+                    .GrokApp => grok_app_line(rec, s, r, mut out.hits),
                     .OpenCode => false,
                     .Grok => grok_line(rec, s, r, mut out.hits, mut typed),
                 },
@@ -905,8 +907,8 @@ fn joined(saved: Vec<Hit>, found: Vec<Hit>, ran: Vec<Typed>, untimed: bool) -> V
     out
 }
 
-/// What a log is called wherever it lies: its file's name, which holds its session's own id, without its endings. A log of a helper of Claude Code or Cursor lies below
-/// its session's id, which belongs to the name. One of Grok Build lies in a folder with its session's id. An agent moves a log to an archive, compresses it, or keeps it under the
+/// What a log is called wherever it lies: its file's name, which holds its session's own id, without its endings. A log of a helper of Claude Code or the desktop app of Grok Build lies below
+/// its session's id, which belongs to the name. One of Grok Build's program for the terminal lies in a folder with its session's id. An agent moves a log to an archive, compresses it, or keeps it under the
 /// new name of a project, and a person moves the agent's folder.
 fn log_name(agent: str, path: str) -> str {
     let name = if agent == "Claude Code" {
@@ -914,7 +916,7 @@ fn log_name(agent: str, path: str) -> str {
         let below = path.split("/projects/")
         let rest = below[below.len() - 1]
         rest[(rest.find("/") ?? 0) + 1..rest.len()].clone()
-    } else if agent == "Grok Build" {
+    } else if agent == "Grok Build" && !path.contains("/agent-transcripts/") {
         std.path.file_name(std.path.parent(path) ?? "") ?? path.clone()
     } else if path.contains("/agent-transcripts/") {
         path[(path.find("/agent-transcripts/") ?? 0) + 19..path.len()].clone()
@@ -1111,18 +1113,18 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     // A log also tells of a skill in a folder that only an agent reads whose own history is not read.
     let every = rows.clone()
     every.append_move(agents.here(home, Map.new()).filter { a => !is_read(who, a.name) })
-    let roots = who.map { a => roots_of(every.filter { row => row.id == a.id }, every, home) }
-    let places = sites(out.places, if old.places.is_empty() { usual } else { old.places.filter { p => p.counted && is_read(who, p.agent) } }, who, home)
+    let roots = who.map { a => roots_of(every.filter { row => row.key == a.key }, every, home) }
+    let places = sites(out.places, if old.places.is_empty() { usual } else { old.places.filter { p => p.counted && is_read(who, p.agent) } }, who)
     let logs: Vec<Log> = []
     let parents: Map<str, str> = Map.new()
     for j in 0..places.len() {
         let (at, before, known) = (places[j].clone(), logs.len(), lost.len())
         let a = who[at.who].clone()
-        let like = Log { site: j, who: at.who, id: a.id, agent: a.name.clone(), path: "", len: 0, modified: 0, roots: roots[at.who].clone(), folder: "" }
+        let like = Log { site: j, who: at.who, id: at.id, agent: a.name.clone(), path: "", len: 0, modified: 0, roots: roots[at.who].clone(), folder: "" }
         for dir in at.dirs {
-            match a.id {
+            match at.id {
                 .Claude | .Pi | .Codex => logs_in(dir, like, "", mut logs, mut lost),
-                .Cursor => logs_in(dir, like, "/agent-transcripts/", mut logs, mut lost),
+                .GrokApp => logs_in(dir, like, "/agent-transcripts/", mut logs, mut lost),
                 .Grok => if !dir.ends_with("/${SERVICE}") {
                     grok_logs(dir, like, mut logs, mut parents, mut lost)
                 } else if !items(dir, at.who, mut lost).is_empty() {
@@ -1152,7 +1154,7 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     }
     let here: Map<str, u64> = Map.new()
     let todo: Vec<Log> = []
-    let opened = if who.find_index({ a => a.id is .Cursor && a.no_history.is_empty() }) is .Some(i) { cursor_opened(home, i, mut lost) } else { [] }
+    let opened = if who.find_index({ a => a.id is .Grok | .GrokApp && a.no_history.is_empty() }) is .Some(i) { grok_app_opened(home, i, mut lost) } else { [] }
     let folders: Map<str, str> = Map.new()
     for log in logs {
         let name = "${log.agent}\t${log_name(log.agent, log.path)}"
@@ -1162,8 +1164,8 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
         if at < old.seen.len() && old.seen[at].len == log.len && old.seen[at].modified == log.modified {
             out.seen.push(Seen { hits: saved[was].hits.clone(), ..old.seen[at].clone() })
         } else {
-            let project = if log.id is .Cursor { part_after(log.path, ".cursor/projects") } else { "" }
-            if !folders.contains_str(project) { folders.insert(project.clone(), if project.is_empty() { "" } else { cursor_folder(home, project, opened) }) }
+            let project = if log.id is .GrokApp { part_after(log.path, ".cursor/projects") } else { "" }
+            if !folders.contains_str(project) { folders.insert(project.clone(), if project.is_empty() { "" } else { grok_app_folder(home, project, opened) }) }
             todo.push(Log { folder: folders.lookup_str(project) ?? "", ..log.clone() })
         }
     }
@@ -1185,7 +1187,7 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
         }
         out.seen.push(Seen {
             agent: todo[i].agent.clone(), path: todo[i].path.clone(), len: todo[i].len, modified: if scanned[i].read && todo[i].roots.whole { todo[i].modified } else { 0 },
-            hits: joined(hits, found, scanned[i].ran, todo[i].id is .Cursor), undecoded: scanned[i].undecoded,
+            hits: joined(hits, found, scanned[i].ran, todo[i].id is .GrokApp), undecoded: scanned[i].undecoded,
         })
     }
     for s in saved {

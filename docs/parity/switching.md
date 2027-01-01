@@ -7,7 +7,7 @@ and review dates. It compares Skill Studio in Rust with the Blood version.
 that moved or copied folders can go. Three jobs were left before switching was
 as good as the Rust app:
 
-1. Write and read off **by name** for Codex and pi, and for Grok by the name of each copy.
+1. Write and read off **by name** for Codex and pi, and for Grok Build by the name of each copy.
 2. Add `--here` (one repo) and `--agent` for all three states. Done in steps 7a and 7b.
 3. Give history a form an app window can show, with undo of any one change. Done in step 8.
 
@@ -32,7 +32,7 @@ Size: S is under a day of agent work, M a few pieces, L a project of its own.
 | Ask or automatic for one agent | Same, for one agent | Keep as `--agent` | Done where the agent has a place of its own: ask for Claude Code, Codex and OpenCode, automatic for Codex and OpenCode. The others share the header: refused, with who else would change and the command for all | S |
 | Ask or automatic for one copy | A menu per copy in the app | Merge into all, `--agent` and `--here` | Not offered | S |
 | "The model may use it, I cannot type it" | A fourth state | Drop. Show it if an author set it; do not offer it | Not offered | S |
-| Off for all agents, and on again | A line in each agent's settings | Keep | Partly. Codex and pi by path, Grok by one name | M |
+| Off for all agents, and on again | A line in each agent's settings | Keep | Partly. Codex and pi by path, Grok Build by one name | M |
 | Off for one agent, and on again | Same, for one agent | Keep | Done | S |
 | Off, ask or automatic in one repo (`--here`) | A line only that repo sees | Keep | Done for the agents that have a setting for one repo: Claude Code and OpenCode for every skill, pi, Codex and Grok Build for the repo's own. `ask` only for Claude Code. Remembered, and put back by `apply` | S |
 | Several skills in one command, one undo | Up to 100 names today | Keep, no limit of 100 | Done | S |
@@ -85,7 +85,7 @@ Nothing that a person sees. In the code, four things survive:
 
 - **Finding every copy.** Off by name does not need the paths, but the names
   come from the copies: folder names for Claude Code, pi and OpenCode, and
-  for Grok when it has several. And `--here` needs the repo's real path for Codex and Grok.
+  for Grok Build when it has several. And `--here` needs the repo's real path for Codex and Grok Build.
 - **Knowing who else reads a copy.** Needed for the header, which agents share.
 - **Reading what is already there.** An off written by hand, by path, must still
   be shown, and `auto` must remove it.
@@ -106,10 +106,10 @@ copies, reinstalls and back on.
 | --- | --- | --- | --- |
 | Codex | `[[skills.config]]` with `name = "x"`, `enabled = false` * | Same file, `path =` the repo's `SKILL.md` | `core/keys/keys.blood` has no "row by name" place. Today a name row makes the file unreadable or is missed. To turn on, remove name rows **and** path rows of its copies |
 | pi | `"!x"` in `skills` in `~/.pi/agent/settings.json` * | `"!x"` in the repo's `.pi/settings.json` | `-path` and `+path` count only as pi reads them: letter for letter against the path it walks to the skill, no link followed. A path without a sign is a folder pi reads before its usual ones, or one skill. `!x` in the user file does not reach a skill only the repo has |
-| Grok | `[skills] disabled`: the header name. With several copies of that name, also the folder name of each one after the first * | User file, `[skills] ignore` with each real folder | Today writes one name. The repo's own Grok config does nothing |
+| Grok Build | `[skills] disabled`: the header name. With several copies of that name, also the folder name of each one after the first * | User file, `[skills] ignore` with each real folder | Today writes one name. The repo's own Grok Build config does nothing |
 | Claude Code | `skillOverrides.x = "off"`, x is the folder name * | `.claude/settings.local.json` in the repo's main folder, which wins in every worktree | Off in a repo also hides a global skill of that name. Plugin skills ignore this setting: say how to turn the plugin off |
 | OpenCode | `permission.skill.x = "deny"`, x is the folder name * | The repo's `opencode.json` | Read patterns, the newer `permissions` list and `opencode.jsonc` |
-| Cursor | None of its own. Header: `disable-model-invocation: true` plus `user-invocable: false` | Same, in the repo's copy | Only possible as off for all, since Claude Code and Grok obey those lines too. For Cursor alone, offer `ask` and say why |
+| Grok Build, its desktop app | None of its own. Header: `disable-model-invocation: true` plus `user-invocable: false` | Same, in the repo's copy | Only possible as off for all, since other agents obey those lines too. Where the app is here, off for Grok Build alone is refused with the reason |
 
 Rules for all of them:
 
@@ -120,7 +120,7 @@ Rules for all of them:
 - Even a file called `.claude/settings.local.json` can be shared through Git.
   The [CLI and its preview](../json.md#shared-settings) name the files Git tracks
   or could not check. Writing them takes `--allow-shared` for that command.
-- A Codex or Grok repo choice holds a path. It does not follow a moved repo or
+- A Codex or Grok Build repo choice holds a path. It does not follow a moved repo or
   a second worktree, so the choices file must know the repo and put it back.
 - Codex: also write `allow_implicit_invocation: false`. With both, an open
   conversation drops the skill in about 11 seconds; pi needs a reload.
@@ -148,11 +148,11 @@ Asked of the real agents on 29 December 2026 in throw-away homes, with a stand-i
 | OpenCode 2.6.7 | `metadata: opencode/autoinvoke: false` in the header. `permission.skill.x = "ask"` does not hide it | `opencode/autoinvoke: true` beats the header |
 | pi 1.11 | No setting of its own | No |
 | Grok Build 1.0.122 | No setting of its own | No |
-| Cursor | None in its documents. It needs an account, so it was not asked | No |
+| Grok Build, its desktop app | None in its documents. It needs an account, so it was not asked | No |
 
 Claude Code, Codex, pi and Grok Build ignore OpenCode's key. After `auto` it stays and says `true`, as Codex's file does.
 **Whether another skill can still start one that is only for when a person asks**, asked on 30 December 2026 with a stand-in model that calls the agent's skill tool for it: Claude Code 2.1.358 refuses ("cannot be used with Skill tool due to disable-model-invocation"). OpenCode 2.6.7 does not:
-the skill is in no list, and its tool gives the text all the same. With off it refuses too. Codex and pi have no such tool, and their list does not say where the skill is. Cursor and Grok Build were not asked. So `set pdf ask` names the skills that start pdf for every agent but OpenCode.
+the skill is in no list, and its tool gives the text all the same. With off it refuses too. Codex and pi have no such tool, and their list does not say where the skill is. Grok Build was not asked. So `set pdf ask` names the skills that start pdf for every agent but OpenCode.
 
 "No" means that nothing can keep it so. Where the header says it anyway, `set` answers that and stores nothing.
 
@@ -217,7 +217,7 @@ Left out of step 5, since nobody was seen to have them:
 - A rule of OpenCode with `{env:NAME}` or `{file:PATH}`, and a pattern of pi with `/`, brackets, `**` or `!!`: the state is "not known" and names the entry. `undo` leaves a rule alone once a person wrote a comment inside it, and says what to take out.
 - In a folder pi's list names, as in its usual ones: a loose `.md` file that pi takes for a skill, what a `.gitignore` there leaves out, and skills more than six folders deep. An entry that starts with `file://`, or picks with `*` or `?` from the folders named: the state is "not known".
 - A folder that is taken out of pi's list: a later session that reads a file there still counts as a use, since the saved record does not say when a folder left. Older sessions need the folder, so it stays in the record.
-- Cursor also picks up `.cursor/skills` in folders below the one it is started in.
+- The desktop app of Grok Build also picks up `.cursor/skills` in folders below the one it is started in.
 - pi's patterns with `/`, `[`, `{`, `(` or `**`, such as `!**/x`. pi's state is then not known, and a write for pi is refused.
 
 From step 7b, a choice for one repo with `--here`:
@@ -249,7 +249,7 @@ Rust files are under `crates/skill-studio-core/src/` in the Skill Studio repo.
 - A read-only or linked settings file is refused with the exact line to add. `ops_agent_switch.rs:246-275`
 - A chezmoi `modify_` script keeps our line; a whole-file template does not. `ops_agent_switch.rs:393-401`
 - A repo's shared settings are not written, only personal ones. `listing_setting_edit.rs:42-52`
-- `~/.claude/skills/synced` belongs to Claude Code. `harness.rs:1437-1451` never counts it as a skill; OpenCode, Grok Build and Cursor load it, so Blood does.
+- `~/.claude/skills/synced` belongs to Claude Code. `harness.rs:1437-1451` never counts it as a skill; OpenCode and Grok Build load it, so Blood does.
 
 **The header and Codex's file**
 - Read, edit the text, read again, refuse if anything else changed. Keep line endings. `invocation.rs:129-144`

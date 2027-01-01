@@ -353,7 +353,7 @@ fn aimed(a: Look, goal: Goal, folder: str, head: Option<agents.Want>) -> Aimed {
         let left = state_of(a, i, folder) is .None || (!goal.switches && off_there(a, i, folder)) || (goal.each[i] is .Some(.Auto | .Ask) && second(a, i, folder, folders))
         let t: Option<agents.Want> = if goal.each[i] is .Some(to) && !left && plan.can(a.agents[i], to, x.after) { .Some(to) } else { .None }
         let hidden = row_of(a, i, folder) is .Some(row) && row.rule is .Some(.Hidden { by }) && folders.contains(by)
-        x.write = x.write || (head is .Some(h) && (if h is .Off { a.agents[i].switch_file.is_empty() && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (hidden && goal.each[i] == .Some(h))) }))
+        x.write = x.write || (head is .Some(h) && (if h is .Off { !a.agents[i].alone.contains(.Off) && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (hidden && goal.each[i] == .Some(h))) }))
         x.loads.push(!left)
         x.each.push(t)
     }
@@ -410,7 +410,7 @@ fn fulfil(a: Look, goal: Goal, mut files: Vec<File>, mut hopes: Vec<change.Hope>
         if x.write {
             let at = current(mut files, file)?
             want(mut files, file, skill, plan.ask_key(), if !after.asks.is_empty() { .Some("true") } else { .None })?
-            // With `ask_key`, `false` here is off for Cursor, which has no setting of its own for that.
+            // With `ask_key`, `false` here is off for the desktop app of Grok Build, which has no setting of its own for that.
             for (place, value) in facts.hand_edits(files[at].old.clone() ?? "", if !after.asks.is_empty() { .Some(!after.stops.is_empty()) } else { .None }) { want(mut files, file, skill, place, value)? }
         }
         for i in 0..a.agents.len() {

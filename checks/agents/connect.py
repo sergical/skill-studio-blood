@@ -1,7 +1,7 @@
 """Has five real agents add `skill-studio mcp` to themselves by `agents connect`, and asks each what it has then.
 
 Usage: connect.py PROGRAM PI GROK FOLDER, as for e2e.py. No agent opens a session or reaches a model: only its own `mcp` commands run,
-in a throwaway home in FOLDER. Cursor needs a person to press its button, so of that only the address is looked at.
+in a throwaway home in FOLDER. The desktop app of Grok Build needs a person to press its button, so of that only the address is looked at.
 When a case fails, look at `connect` in core/app/connect.blood: the agent may have a new form for its command or its settings.
 """
 import base64, json, os, shutil, subprocess, sys, tomllib, urllib.parse
@@ -67,9 +67,10 @@ run(program, "agents", "hide", "grok"); at = home / FILES["grok"][0]; at.write_t
 ran = run(program, "agents", "connect", "grok", "--json")
 case("a hidden agent is not written to, and the answer offers to show it", at.read_text() == had and [n["args"] for n in json.loads(ran.stdout)["next"]] == [["agents", "show", "grok"]], ran)
 run(program, "agents", "show", "grok")
-ran = run(program, "agents", "connect", "cursor", "--preview")
+# With the desktop app here too, each of the two programs of Grok Build gets the server.
+(home / ".cursor").mkdir(); ran = run(program, "agents", "connect", "grok", "--preview")
 told = ran.stdout.split("config=")[1].split("'")[0].split()[0]
-case("the address for Cursor names this program", json.loads(base64.b64decode(urllib.parse.unquote(told))) == {"command": str(program), "args": ["mcp"]}, ran.stdout)
+case("the address for the desktop app of Grok Build names this program", json.loads(base64.b64decode(urllib.parse.unquote(told))) == {"command": str(program), "args": ["mcp"]} and "grok mcp add" in ran.stdout, ran.stdout)
 # A number in a form that this program does not read. The entry has a setting of the person's all the same.
 at = home / FILES["codex"][0]; at.write_text(had := FILES["codex"][1] + f'\n[mcp_servers.skill-studio]\ncommand = "{other}"\nargs = ["mcp"]\nstartup_timeout_sec = 0x1e\n')
 ran = run(program, "agents", "connect", "codex"); case("an entry that cannot be read whole is not replaced", ran.returncode != 0 and "cannot be read" in ran.stderr and at.read_text() == had, ran)
@@ -78,9 +79,9 @@ at = home / FILES["opencode"][0]; at.write_text("{ no"); ran = run(program, "age
 at = home / FILES["claude"][0]; at.write_text(json.dumps({"mcpServers": {"skill-studio": {"command": "/bin/echo", "args": ["--token", "s3cret"]}}})); real = (bin_ / "claude").read_text()
 (bin_ / "claude").write_text(real.replace("exec", '[ "$2" = add ] && { echo "No room." >&2; exit 1; }\nexec', 1)); ran = run(program, "agents", "connect", "claude", "--json"); (bin_ / "claude").write_text(real)
 case("when the old entry cannot be put back, that is said without what its command was given", "could not be put back" in ran.stdout and "s3cret" not in ran.stdout + ran.stderr, ran)
-# `open` is kept from starting, or it would ask Cursor on this Mac.
-ran = run("/usr/bin/sandbox-exec", "-p", '(version 1)(allow default)(deny process-exec (literal "/usr/bin/open"))', program, "agents", "connect", "cursor")
-case("when the address cannot be opened for Cursor it says so", ran.returncode != 0 and "Cursor was not connected." in ran.stderr, ran)
+# `open` is kept from starting, or it would ask the app on this Mac.
+ran = run("/usr/bin/sandbox-exec", "-p", '(version 1)(allow default)(deny process-exec (literal "/usr/bin/open"))', program, "agents", "connect", "grok")
+case("when the address cannot be opened for the desktop app it says so, and the terminal is connected", ran.returncode == 4 and "Grok Build (desktop app) was not connected." in ran.stdout + ran.stderr and "Connected Grok Build (terminal)." in ran.stdout + ran.stderr and states()["grok"] != "here", ran)
 (bin_ / "codex").unlink()
 for a in ("codex", "pi"): (home / FILES[a][0]).write_text(FILES[a][1])
 ran = run(program, "agents", "connect", "codex", "pi")

@@ -55,7 +55,7 @@ fn share_line(a: Look, found: Vec<sources.Source>, lost: Vec<facts.Unread>) -> R
     let home = a.facts.home
     if lost.find({ u => u.of is .Sources | .Skills }) is .Some(u) { return .Err("The list of skills may be incomplete. ${closed(u, a.agents, home)}") }
     let known = installed_folders(home)
-    let who = agents.all()
+    let who = agents.programs_of(agents.all())
     let (names, lines): (Vec<str>, Vec<str>) = ([], [])
     for s in found {
         if s.reported_source == .Some(true) { return .Err(REPORTED) }

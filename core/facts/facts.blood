@@ -160,7 +160,7 @@ pub struct Facts {
     switches: Vec<Switch>
     /// For each agent, when its settings file last changed, in nanoseconds. Zero when it has none.
     switch_changed: Vec<i64>
-    /// For each agent, whether the folder of its settings is there, or for one whose settings this program does not write, Cursor, the folder its own skills folder lies in: then the agent is on this Mac.
+    /// For each agent, whether the folder of its settings is there, or for the desktop app of Grok Build, whose settings this program does not write, the folder its own skills folder lies in: then the agent is on this Mac.
     here: Vec<bool>
     /// How many characters Claude Code gives of one description in its list, whatever room there is: its `skillListingMaxDescChars`.
     longest: u64
@@ -188,7 +188,7 @@ pub fn called(f: Facts, a: agents.Agent, i: u64) -> Vec<str> {
     let names = f.entries.map { e => if e.skill is .Some(k) && (a.id is .Codex || a.id is .Grok) { name_of(f.skills[k]) } else { e.name.clone() } }
     if !(a.id is .Grok) { return names }
     let first: Map<str, u64> = Map.new()
-    for place in f.reads[i] {
+    for place in places_of(f, i, a.each_program()[0]) {
         for at in 0..f.entries.len() {
             if f.entries[at].place != place { continue }
             let e = f.entries[at]
@@ -199,6 +199,25 @@ pub fn called(f: Facts, a: agents.Agent, i: u64) -> Vec<str> {
         }
     }
     names
+}
+
+/// Whether program `p` looks where `w` leads: see `agents.Agent.programs`.
+pub fn walks(f: Facts, p: agents.Agent, w: Way) -> bool {
+    if !(p.id is .Grok | .GrokApp) { return true }
+    if !w.project { return p.folders().contains(w.path) }
+    p.project_reads.any { rel => w.path == std.path.join(f.folder, rel) || (p.walks_up.contains(rel) && w.path.ends_with("/${rel}")) }
+}
+
+/// The places that program `p` of agent `i` reads, in its order.
+pub fn places_of(f: Facts, i: u64, p: agents.Agent) -> Vec<u64> {
+    if !(p.id is .Grok | .GrokApp) { return f.reads[i].clone() }
+    let ways = f.ways.filter { w => w.agent == i && walks(f, p, w) }
+    if !(p.id is .GrokApp) { return f.reads[i].filter { at => ways.any { w => w.place == at } } }
+    let paths = p.project_reads.map { rel => std.path.join(f.folder, rel) }
+    paths.append_move(p.folders())
+    let out: Vec<u64> = []
+    for path in paths { if ways.find({ w => w.path == path }) is .Some(w) && !out.contains(w.place) { out.push(w.place) } }
+    out
 }
 
 /// Whether skill `k` is one of the current repo's own: it lies in the repo, and an agent finds it there by a folder of the repo. One that is only linked to from the home folder is global.

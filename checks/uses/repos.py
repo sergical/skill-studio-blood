@@ -50,7 +50,7 @@ def write(path, *records):
     with open(path, "w") as file: file.write("".join((r if isinstance(r, str) else json.dumps(r, separators=(",", ":"))) + "\n" for r in records))
 def made_up(home):
     stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
-    for n, name in enumerate(("claude", "codex", "pi", "cursor app", "grok", "opencode", "tree", "none", "gone", "plain")):
+    for n, name in enumerate(("claude", "codex", "pi", "desktop app", "grok", "opencode", "tree", "none", "gone", "plain")):
         os.makedirs(f"{home}/src/{name}/web")
         if name != "plain": git(f"{home}/src/{name}", "init", "-q")
         for k in range(n % 3 + 1 if name != "none" else 0): write(f"{home}/src/{name}/{READS[n % len(READS)]}/s{k}/SKILL.md", f"---\nname: s{k}\ndescription: A sample.\n---")
@@ -59,8 +59,8 @@ def made_up(home):
     for n, at in enumerate(("src/claude/web", "trees/t", "src/none", "src/gone", "src/plain", "")): claude(f"c{n}", f"{home}/{at}".rstrip("/"))
     write(home + "/.codex/archived_sessions/x1.jsonl", {"type": "session_meta", "timestamp": stamp, "payload": {"id": "x1", "cwd": home + "/src/codex"}})
     write(home + "/.pi/agent/sessions/p/p1.jsonl", {"type": "session", "id": "p1", "cwd": home + "/src/pi/web", "timestamp": stamp})
-    write(home + "/Library/Application Support/Cursor/User/workspaceStorage/w/workspace.json", {"folder": "file://" + urllib.parse.quote(home + "/src/cursor app")})
-    write(f"{home}/.cursor/projects/{coded(home + '/src/cursor app')}/agent-transcripts/s/s.jsonl", {"role": "user", "message": {"content": "hello"}})
+    write(home + "/Library/Application Support/Cursor/User/workspaceStorage/w/workspace.json", {"folder": "file://" + urllib.parse.quote(home + "/src/desktop app")})
+    write(f"{home}/.cursor/projects/{coded(home + '/src/desktop app')}/agent-transcripts/s/s.jsonl", {"role": "user", "message": {"content": "hello"}})
     write(home + "/.grok/sessions/a/g1/summary.json", {"info": {"id": "g1", "cwd": home + "/src/grok"}}); write(home + "/.grok/sessions/a/g1/updates.jsonl", {"method": "session/update", "params": {"update": {"sessionUpdate": "plan"}}})
     os.makedirs(home + "/.local/share/opencode"); db = sqlite3.connect(home + "/.local/share/opencode/opencode.db", isolation_level=None)
     db.executescript("create table session_v2 (id text, parent_id text, directory text, time_created integer); create table session_message (id text, session_id text, type text, time_created integer, time_updated integer, data text);")

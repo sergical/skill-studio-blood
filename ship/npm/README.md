@@ -1,6 +1,6 @@
 # skill-studio
 
-See the skills that Claude Code, Codex, Cursor, pi, Grok Build and OpenCode load on your Mac, and turn each one on, off or
+See the skills that Claude Code, Codex, Grok Build, pi and OpenCode load on your Mac, and turn each one on, off or
 to ask.
 
 **Needs macOS 15 or later**, on an Apple or Intel Mac.

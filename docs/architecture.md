@@ -32,7 +32,7 @@ Seven decisions carry the design:
    missing, and what a change will do.
 4. **Your wish is stored. The state of the disk is not.** A small text file says what you want. Everything else is
    read again each time. `apply` makes the disk match the file and can run after every install.
-5. **"Only when I ask" is the main switch.** All six agents have it, and it is a key inside the skill's own
+5. **"Only when I ask" is the main switch.** All five agents have it, and it is a key inside the skill's own
    folder. No folder moves, and no agent's settings file is touched.
 6. **Nothing is ever deleted.** One function applies a change, undoes it, redoes it and cleans up after a crash.
 7. **One short process per question.** Nothing stays running, so a crash costs one answer.
@@ -71,7 +71,7 @@ skill-studio remove <path>        the same for one copy, one link or a dead link
 skill-studio remove tools@shop    take a plugin away (also: --scope). There is no undo
 skill-studio apply                make the disk match your wants file
 skill-studio limit claude         how much room an agent has for its list of skills, and what was cut (also: codex; then all, a value, default or for codex none to set it)
-skill-studio agents               the agents on this Mac (also: agents hide grok, with --history only its history, agents show grok)
+skill-studio agents               the agents on this Mac (also: agents hide pi, with --history only its history, agents show pi)
 skill-studio history              what was changed, newest first (also: history pdf, --limit 5)
 skill-studio undo                 take back the last command, or any one: undo ID (also: redo)
 ```
@@ -162,11 +162,11 @@ read becomes a row, not an error that stops the rest.
 | Unread | Something that could not be read: its real place, the link that leads there, why, for which agents, and whether macOS keeps it closed |
 
 An **entry** and a **skill** are different things. On the owner's Mac `~/.claude/skills` is itself a link to
-`~/.agents/skills`, so one folder on disk is one entry that all six agents reach through two places. Places are
+`~/.agents/skills`, so one folder on disk is one entry that all five agents reach through two places. Places are
 compared by real path. That single rule removes the special cases for linked folders.
 
-Claude Code keeps skills of its own in `synced` inside `~/.claude/skills`. It does not load them from there, since it looks no deeper than one folder. OpenCode, Grok Build
-and Cursor look deeper and do load them, and so do Codex and pi where `~/.claude/skills` is a link to the shared folder. So `synced` is a folder like any other,
+Claude Code keeps skills of its own in `synced` inside `~/.claude/skills`. It does not load them from there, since it looks no deeper than one folder. OpenCode and Grok Build
+look deeper and do load them, and so do Codex and pi where `~/.claude/skills` is a link to the shared folder. So `synced` is a folder like any other,
 but for where its skills come from: `sources` says that Claude Code brings them itself, and not that they are made by hand.
 
 **An agent's own folder can be somewhere else.** `agents.here(home, variables)` is the one place that knows it:
@@ -177,8 +177,7 @@ but for where its skills come from: `sources` says that Claude Code brings them 
 | Codex | `CODEX_HOME` |
 | OpenCode | `OPENCODE_CONFIG_DIR`, else `XDG_CONFIG_HOME`. Its sessions: `XDG_DATA_HOME`, and `OPENCODE_DB` for the name or path of the database. `OPENCODE_CONFIG` names one more settings file |
 | pi | `PI_CODING_AGENT_DIR` |
-| Grok Build | `GROK_HOME` |
-| Cursor | Nothing |
+| Grok Build | `GROK_HOME`, for its program for the terminal. Nothing moves the folders of its desktop app |
 
 Only the agent itself follows its variable: the others that read `~/.claude/skills` go on reading it in the home folder. A run reads the variables once, and `scan.here(home, variables)`
 works out from them, and from what the agents' own settings say about where they look, how every agent is set up. A change, its undo and the history go by that whole list, `Run.all`; what is shown, counted and newly
@@ -210,8 +209,7 @@ that mends the value would turn on all the rest of it. Every refusal names the f
 | Codex 0.180.0 | Nothing about skills. A row by path in the person's own `config.toml` can be about a repo's skill |
 | OpenCode 2.6.7 | `opencode.json` and `opencode.jsonc` of every folder from the top of the disk down to the one it starts in, and then the same two and the Markdown files of its own agents in `.opencode` of each of those folders |
 | pi 1.12.0 | `.pi/settings.json` of the folder it starts in, and of none above. Its list is about the repo's skills alone, and the person's about all others. A folder that the repo's list names comes first, and the person's `!name` does not reach what is in it, also when it is `~/.agents/skills` |
-| Grok Build 1.0.122 | Nothing about skills. `[skills] ignore` in the person's own `config.toml` can name a repo's skill, its folder or any folder above it |
-| Cursor | Not known: it needs an account |
+| Grok Build 1.0.122 | Nothing about skills. `[skills] ignore` in the person's own `config.toml` can name a repo's skill, its folder or any folder above it. That is its program for the terminal: what its desktop app reads is not known, since it needs an account |
 
 A setting from a repo has that folder in `Switch.repo`. Where one decides otherwise than asked, `can` leaves the choice out, and `set` and `apply` name the file and change nothing (`plan.stays_by`, `in_vain`). A change is
 made again as it was made, so `redo` and the history ask that only for the folder the change was made in, and offer and do the same from everywhere. Where an agent in the folder `redo` runs in then stands otherwise than the change asks, by a repo's own copy of the skill or its
@@ -226,8 +224,7 @@ Where `set` of a global skill would be done from the home folder, the refusal ha
 | OpenCode | `permission.skill` in `opencode.jsonc` at the top when that file is there, else in `opencode.json` | off, auto | off, auto |
 | pi | `!name` in `.pi/settings.json` at the top, only for sessions that start there | - | off, auto |
 | Codex | A row by the path of the copy in the person's own `config.toml` | - | off, auto |
-| Grok Build | The folder of the copy under `[skills] ignore` in the person's own `config.toml` | - | off, auto |
-| Cursor | It has no such setting | - | - |
+| Grok Build | The folder of the copy under `[skills] ignore` in the person's own `config.toml`. Its desktop app has no such setting, so where that is there is no off | - | off, auto |
 
 - **Shared settings.** Before `set`, `limit`, `apply`, `update`, `remove` or `redo` writes an agent setting, [tracking.blood](../core/app/tracking.blood) asks `git ls-files` in the checkout that holds the actual file. This includes a tracked file missing from disk and the target of a link. A tracked file or a failed check stops the whole command until the person runs it with `--allow-shared`. Consent lasts for one command. Undo restores the old setting directly.
 - **Only as far as the skill lets it.** `ask` and `auto` go by the skill's header, for Codex by its `agents/openai.yaml`, and for OpenCode by its own key in the header first. These hold in every folder. So `auto` takes our line out, or writes `on` or `allow` where the person's setting for every folder says off, and `ask` is only for Claude Code. An agent that stands as asked already counts as done.
@@ -400,7 +397,7 @@ pub enum Given {
 
 - **The rule** always names the file or key that caused it. It is per agent: the same header loads in one and fails
   in another: see [What each agent makes of a header](#what-each-agent-makes-of-a-header).
-- **What was given** comes with the time of that session. Without a session here, or for Cursor and Grok Build, it
+- **What was given** comes with the time of that session. Without a session here, or for Grok Build, it
   is "not known", and never "no".
 
 When the two disagree, the answer says which of three things happened: the skill changed after that session, the
@@ -446,7 +443,7 @@ All of this was found out on 30 December 2026. "Asked" means in a throwaway home
 | What goes before the person's own file | The administrator's files (its documents), the repo's `settings.local.json` and then `settings.json` (asked). Before all of these the variable `SLASH_COMMAND_TOOL_CHAR_BUDGET`, in characters, from the shell or a settings file's `env` (asked) | `.codex/config.toml` in a repo the person trusts (asked), and `/etc/codex/managed_config.toml` and `requirements.toml` (its code) |
 | Not looked at | `--settings`, a macOS profile, and settings that Claude Code gets from its server | `--profile` and `-c` |
 
-OpenCode 2.6.7 and pi 1.12.0 have no limit: each gave 300 descriptions of 1,000 characters whole (asked). Cursor and Grok Build write no list down, and whether they have a limit is not known.
+OpenCode 2.6.7 and pi 1.12.0 have no limit: each gave 300 descriptions of 1,000 characters whole (asked). Grok Build writes no list down, and whether it has a limit is not known.
 
 - **`all` never makes a list worse.** When the last list in this folder was written with the settings of today, has every skill that the agent loads now, and no description was shortened or left out, the limit stays, whatever an estimate says. The settings
   are those of today when none of the agent's settings files was written after the list. Whether Codex gives descriptions goes by its settings alone, since another version may have written the list.
@@ -470,14 +467,14 @@ The rules about agents are a table. Each value names the agent version it was ch
 read in the vendor's code or documents, or a guess. "Not known" is a legal value.
 
 A new version of an agent is checked by asking it, not by reading about it. A script makes a throwaway home with a
-handful of test skills, starts the agent there and compares. Four of the six answer without an account, and the
+handful of test skills, starts the agent there and compares. All five answer without an account, Grok Build by its program for the terminal, and the
 three that were timed took half a second or less. Codex prints everything it would tell its model in 145 ms
 (`codex debug prompt-input`).
 
 ### What each agent makes of a header
 
 Asked of the agents themselves on 29 December 2026, by [checks/agents/e2e.py](../checks/agents/e2e.py), cases `headers`, and of OpenCode again on 30 December: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.7.0, pi 1.12.0 and Grok Build 1.0.122, each in a
-home of its own, with a stand-in for its model. Cursor needs an account and was not asked: that it refuses nothing is a guess.
+home of its own, with a stand-in for its model. The desktop app of Grok Build needs an account and was not asked: that it refuses nothing is a guess.
 
 - **refuses**: neither its model nor the person gets the skill.
 - **by hand**: the person can start it, and its model is never told of it. For us that is `ask`, with the reason.
@@ -500,7 +497,7 @@ Who may start a skill is also for the readers to say, with each agent's own word
 | Grok Build | `true`, `True`, `TRUE`, and `"true"` | only when asked | not by hand |
 | pi | `true`, `True`, `TRUE` | only when asked | not read |
 
-Codex reads neither, and for Cursor a plain `true` is a guess. `set` leaves an author's word for `user-invocable` alone when every agent takes it as wanted. Any other gives way to a plain `true` or `false`, and stays in a comment above it, so that `auto` brings it back.
+Codex reads neither, and for the desktop app of Grok Build a plain `true` is a guess. `set` leaves an author's word for `user-invocable` alone when every agent takes it as wanted. Any other gives way to a plain `true` or `false`, and stays in a comment above it, so that `auto` brings it back.
 
 The YAML is read by Blood's library. What an agent's own library does otherwise is in one place there, `parsed_by`. The five do not agree on these:
 
@@ -550,7 +547,7 @@ would have the skill by it now than did then, since only those it is recorded fo
 One `fix` mends one header. In a repo a name means the repo's own copies, and the global ones only when it has none, as for `set`; `fix PATH` reaches each. Where an agent refuses more than one of those copies, `fix NAME` writes nothing, names each copy, and offers `fix PATH` for each one that it would mend. After one is mended, the other is only when an agent gains it by that.
 `fix` mends what lies in a folder where an agent looks, or that settings name, but nothing behind a link on the way there, also when they name the skill or its file itself: that is another's. The home folder, the repo and a folder at the top of the disk, as `/var` on macOS, may be links.
 
-With both `disable-model-invocation: true` and `user-invocable: false`, Claude Code, Cursor and Grok Build have no way to start the skill. Codex goes by neither line, and OpenCode and pi still have it in the person's own list.
+With both `disable-model-invocation: true` and `user-invocable: false`, Claude Code and Grok Build have no way to start the skill. Codex goes by neither line, and OpenCode and pi still have it in the person's own list.
 
 ### What needs you
 
@@ -678,8 +675,8 @@ tax = { from = "owner/repo", path = "skills/tax", at = "3f2c9e1…", pin = "v1" 
 [options]
 added_repos = ["~/src/new"]
 hidden_repos = ["~/src/old"]
-hidden_agents = ["grok"]
-agents_without_history = ["cursor"]
+hidden_agents = ["pi"]
+agents_without_history = ["grok"]
 read_agent_history = true
 ```
 
@@ -740,14 +737,32 @@ table of what each agent can have alone is `alone` in `core/agents/agents.blood`
 
 ### How each agent is told
 
+**Grok Build is one agent with two programs**: one for the terminal, `grok`, and the desktop app, whose [documents](https://docs.grok.com/build/agents-window/skills) call its window the Agents Window. Every answer has one row
+for it, called Grok Build, with the short name `grok` (`grok-build` is taken too). The two differ, by the vendor's documents, the real `grok` 1.0.122 and the code of the app 3.37.9:
+
+| | For the terminal | The desktop app |
+|---|---|---|
+| Is on this Mac when this is there | `~/.grok`. Beside the folders `build-desktop` or `agent-host-daemon`, which the app makes there, also its sessions, settings or skills | `~/.cursor` |
+| Folders of skills | `.grok/skills`, `.agents/skills`, and `.claude/skills` and `.cursor/skills` unless `[compat]` says no | the same four and `.codex/skills`, whatever `[compat]` says |
+| In a repo | also the folders above, and nothing until the person trusts the repo | the folder it has open. It asks for no trust |
+| Off for one skill | `[skills].disabled` and `[skills].ignore` in `~/.grok/config.toml` | no setting. It does not read those two |
+| The header | obeyed | obeyed |
+
+So the row goes by the programs that are here (`Agent.programs`, `scan.here`, `view.of_both`):
+
+- **While one of them has a skill, Grok Build has it.** Where they differ the row says which one has it and what keeps it from the other: "only in its desktop app (in its program for the terminal: off by [skills].disabled in .grok/config.toml)". It is off only when it is off in both.
+- **Off for Grok Build alone** is written where only the terminal is here. Where the app is here it is refused, also with `--here`, since the app would still have the skill. The refusal offers off for every agent, and ask.
+- **Off for every agent** writes `[skills].disabled` and the two header lines, and holds in both.
+- **Uses** of both count as Grok Build's, from `~/.grok/sessions` and `~/.cursor/projects`.
+- **`agents connect grok`** adds the server to each program that is here, since each keeps servers of its own, and says so of each. `Served.Here` is when all of them have it.
+
 | Agent | `ask`, for every agent that reads the copy | For this agent only | Checked |
 |---|---|---|---|
 | Claude Code | header `disable-model-invocation: true` | `skillOverrides` in `settings.json`: `user-invocable-only` for `ask`, `off` | live |
 | Codex | `agents/openai.yaml` in the skill: `policy.allow_implicit_invocation: false` | `ask` and `auto`: the same key, which no other agent reads. Off: `[[skills.config]]` in `config.toml`, by name | live |
 | OpenCode | the same header, unless `metadata["opencode/autoinvoke"]` says otherwise | `ask` and `auto`: that `metadata` key, which no other agent reads. Off: `permission.skill` in `opencode.json`, for the model alone, you can still type it | live |
 | pi | the same header | Off alone: `!<name>` in the `skills` list of `settings.json` | live |
-| Cursor | the same header | None known, so nothing for it alone | its documents |
-| Grok Build | the same header | Off alone: `[skills].disabled` in `config.toml` | live |
+| Grok Build | the same header | Off alone: `[skills].disabled` in `config.toml`, where its desktop app is not on this Mac | live, and the app by its documents and code |
 
 Live means this Mac shows it. Of the 89 skills set to `ask` here, none is in the newest lists that Claude Code
 2.1.354 and Codex 0.179.0 wrote down, and all 91 automatic ones are.
@@ -769,7 +784,7 @@ the same name, is updated, or comes from a repo. Under another folder name it is
 folder; `apply` then says that the choice is not met, and writes the new name. The code is `known` in
 `core/plan/plan.blood`.
 
-- The by-name agents are Claude Code, Codex, OpenCode, pi and Grok Build. Cursor has no such setting: it gets two lines
+- The by-name agents are Claude Code, Codex, OpenCode, pi and Grok Build. The desktop app of Grok Build has no such setting: it gets two lines
   in the header of the skill itself, so a reinstall takes them away and `apply` puts them back.
 - An agent is on this Mac when its settings folder or its history exists. One that is not, or that is hidden, gets no
   setting: `apply` gives it one once it counts.
@@ -784,7 +799,7 @@ folder; `apply` then says that the choice is not met, and writes the new name. T
   - The fact stands in the file it is about, so a new edition of the skill takes it away with everything else, and is taken as it is. Another Mac reads it too.
   - A key without that line is the author's or a person's, and `auto` leaves it. So is a value below the line that the program does not write there: it counts, and the line goes.
   - The line has no colon, so a reader that goes line by line does not take it for a key. Claude Code, Codex, OpenCode, pi and Grok Build were asked with it in the header, and all read the header as
-    before. Cursor's code (2026.12.23) was read: its YAML library skips comments, and so does each way it falls back on for a header that is not valid YAML.
+    before. The code of Grok Build's desktop app (2026.12.23) was read: its YAML library skips comments, and so does each way it falls back on for a header that is not valid YAML.
   - `outdated` leaves the line out, as it does the settings themselves: it is no edit.
 
 **Undo of a setting** goes by what happened to the file since:
@@ -960,7 +975,7 @@ More rules:
 |---|---|
 | The file is generated by chezmoi | The exact line, and the source file it belongs in. One call lists every such file, in 14 ms |
 | A settings file is read-only or has comments the program would lose | The exact line to add by hand |
-| `off` for Cursor | It has no such setting and shares the folder with others. `set pdf off` hides the skill by two header lines, and `--agent cursor off` is refused, because Claude Code and Grok Build obey those lines too |
+| `off` for Grok Build alone, where its desktop app is on this Mac | The app has no such setting, so it would still have the skill. `set pdf off` hides it there by two header lines, and `--agent grok off` is refused, because other agents obey those lines too |
 | A skill from a plugin | Claude Code's own switch does not work for it (asked, 2.1.354). The answer is the command that turns the whole plugin off, `set tools@shop off` |
 | A name that means two different skills | Both paths, and the command with a path |
 | `fix` of a header that has more than one reading, or lacks something only a person knows, such as a description | What to write, and where |
@@ -990,12 +1005,12 @@ what state a skill is in.
 
 | Question | Budget | Why it is reachable |
 |---|---|---|
-| What each agent sees, new process | 100 ms | The prototype does it for the global folders of all six agents in 8 ms. A C test over 2,006 folders and 432 skills took 49 to 93 ms |
+| What each agent sees, new process | 100 ms | The prototype does it for the global folders of all the agents in 8 ms. A C test over 2,006 folders and 432 skills took 49 to 93 ms |
 | The lists the agents wrote down | in the same 100 ms | The newest session of a folder is found in 0.4 ms for Claude Code and 4 ms for Codex, and the list mostly sits in its first 100 KB |
 | New uses since last time | 100 ms | Listing 782 logs took 17 to 25 ms. Only logs that changed are read |
 | Which skills are worth changing | 150 ms | Measured: 109 ms for 440 skills of which 397 are worth it, since the text of every skill is read for links. The first look takes as long as before, 50 ms there |
 | First read of 3.8 GB of logs | 5 s, once | 1.9 to 3.7 s in a C test on 6 threads |
-| `set` for one skill | 300 ms | Measured: 240 ms with 200 skills and 200 choices, off for all six agents. That is four looks at the disk and 34 flushes, on a busy Mac |
+| `set` for one skill | 300 ms | Measured: 240 ms with 200 skills and 200 choices, off for all agents. That is four looks at the disk and 34 flushes, on a busy Mac |
 | `set` for a source with 50 skills | 1 s | Not measured. About 100 key edits and 200 flushes, if each folder is flushed once |
 
 The budgets are part of the design, because being fast is what removes code. Skill Studio has 14 caches. They

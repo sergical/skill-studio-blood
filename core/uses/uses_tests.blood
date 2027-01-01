@@ -66,12 +66,12 @@ test "printing a skill's file counts as reading it, naming the file does not" {
         assert printed("cat /h/.codex/plugins/cache/official/vercel/1.2.0/skills/deploy/SKILL.md", "/repo", "/repo", places) == ["vercel:deploy"]
         assert printed("cat ../../.agents/skills/pdf/SKILL.md", "/repo/packages/web", "/repo/packages/web", places) == ["pdf"]
         assert printed("cat /repo/.agents/skills/pdf/SKILL.md", "/repo/packages/web", "/repo/packages/web", places) == ["pdf"]
-        // Cursor writes no folder for a session, only a folder named after it. That name places a project's skill.
-        let cursor = Roots { home: "/h", global: ["/h/.cursor/skills"], links: [], groups: [], project: [".cursor/skills"], up: [], to_top: false, nested: .No, shared: [], plugins: [], code: "Users-me-src-app" }
-        assert skill_at("/Users/me/src/app/.cursor/skills/pdf/SKILL.md", "", cursor) == .Some("pdf")
-        assert skill_at("/Users/me/src/.cursor/skills/pdf/SKILL.md", "", cursor) == .None
-        assert skill_at("/Users/me/src/other/.cursor/skills/pdf/SKILL.md", "", cursor) == .None
-        assert skill_at("/h/.pi/agent/skills/pdf/SKILL.md", "", cursor) == .None
+        // The desktop app of Grok Build writes no folder for a session, only a folder named after it. That name places a project's skill.
+        let desktop = Roots { home: "/h", global: ["/h/.cursor/skills"], links: [], groups: [], project: [".cursor/skills"], up: [], to_top: false, nested: .No, shared: [], plugins: [], code: "Users-me-src-app" }
+        assert skill_at("/Users/me/src/app/.cursor/skills/pdf/SKILL.md", "", desktop) == .Some("pdf")
+        assert skill_at("/Users/me/src/.cursor/skills/pdf/SKILL.md", "", desktop) == .None
+        assert skill_at("/Users/me/src/other/.cursor/skills/pdf/SKILL.md", "", desktop) == .None
+        assert skill_at("/h/.pi/agent/skills/pdf/SKILL.md", "", desktop) == .None
         // Claude Code does not read a repo's `.agents/skills`, unless its own folder is a link to it.
         let claude = Roots { home: "/h", global: ["/h/.claude/skills"], links: ["/h/.agents/skills/pdf"], groups: [], project: [".claude/skills"], up: [".claude/skills"], to_top: false, nested: .No, shared: [".agents/skills"], plugins: [], code: "" }
         assert skill_at("/linked/.agents/skills/ship/SKILL.md", "/linked", claude) == .Some("ship")

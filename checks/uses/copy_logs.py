@@ -2,7 +2,7 @@
 
 Usage: copy_logs.py NEW_HOME DAYS
 
-It takes the logs of Claude Code and Codex that changed in the last DAYS days, and all of pi's and Cursor's. Every path under the real home is rewritten to
+It takes the logs of Claude Code and Codex that changed in the last DAYS days, and all of pi's and of the desktop app of Grok Build. Every path under the real home is rewritten to
 the new one. Of the skills it takes the folders, links and SKILL.md files: the global ones, and those of each project a log names. OpenCode's database is
 left out. To have it too, first put a copy at NEW_HOME/.local/share/opencode/opencode.db (`sqlite3 -readonly REAL ".backup 'COPY'"`): its paths are then
 rewritten in place. The new home holds private text. Delete it after the check.
@@ -48,11 +48,11 @@ for folder, kept in [(".claude/projects", days), (".codex/sessions", days), (".c
     for root, _, files in os.walk(os.path.join(real, folder)):
         for name in files:
             path = os.path.join(root, name)
-            # Of a terminal in Cursor only the start, which says its folder.
+            # Of a terminal in the desktop app of Grok Build only the start, which says its folder.
             terminal = folder == ".cursor/projects" and os.path.basename(root) == "terminals"
             if not (name.endswith((".jsonl", ".jsonl.zst")) or terminal) or time.time() - os.stat(path).st_mtime > kept * 86400: continue
             to = os.path.join(new, os.path.relpath(path, real))
-            # Cursor names a project's folder after the project's path.
+            # That app names a project's folder after the project's path.
             if folder == ".cursor/projects": to = to.replace(coded(real) + "-", coded(new) + "-", 1)
             os.makedirs(os.path.dirname(to), exist_ok=True)
             at = os.stat(path)

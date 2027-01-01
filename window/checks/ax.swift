@@ -38,7 +38,7 @@ func get(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
 func text(_ e: AXUIElement, _ name: String) -> String { get(e, name).map { "\($0)" } ?? "" }
 func kids(_ e: AXUIElement) -> [AXUIElement] { get(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
 /// The rows of a long list are alike, so only the first ones are looked at.
-let rowsSeen = 14
+let rowsSeen = 20
 func all(_ e: AXUIElement, _ depth: Int = 0, _ visit: (AXUIElement, Int) -> Void) {
     visit(e, depth)
     var rows = 0

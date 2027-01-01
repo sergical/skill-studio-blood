@@ -21,6 +21,7 @@ def answer(*args, at=home):
 answer()
 index = json.load(open(max(glob.glob(home + "/.agents/skill-studio-blood/uses/*.json"), key=os.path.getmtime)))
 
+# Of Grok Build it is the desktop app, whose logs copy_logs.py takes.
 # What each agent loads: its global folders, those of a project, which of these it also looks for in the folders above, and how deep.
 S = lambda *names: [f"{n}/skills" for n in names]
 AGENTS = {
@@ -29,7 +30,7 @@ AGENTS = {
     "OpenCode": dict(reads=[".config/opencode/skills", ".config/opencode/skill", *S(".agents", ".claude")], project=[".opencode/skills", ".opencode/skill", *S(".agents", ".claude")],
                      up=[".opencode/skills", ".opencode/skill", *S(".agents", ".claude")], deep="group", top=True),
     "pi": dict(reads=S(".pi/agent", ".agents"), project=S(".pi", ".agents"), up=S(".agents"), deep="group"),
-    "Cursor": dict(reads=S(".cursor", ".agents", ".claude", ".codex"), project=S(".cursor", ".agents", ".claude", ".codex"), up=[], deep="no"),
+    "Grok Build": dict(reads=S(".cursor", ".agents", ".claude", ".codex"), project=S(".cursor", ".agents", ".claude", ".codex"), up=[], deep="no"),
 }
 EVERY = sorted({p for a in AGENTS.values() for p in a["project"]})
 
@@ -364,7 +365,7 @@ def pi():
 
 def plain(path): return re.sub("[^A-Za-z0-9]+", "-", path).strip("-")
 def folder_named(code, at="/"):
-    """The folder Cursor wrote as `code`: it joins the words of a path with `-`."""
+    """The folder the desktop app of Grok Build wrote as `code`: it joins the words of a path with `-`."""
     try: names = sorted(os.listdir(at))
     except OSError: return ""
     for name in names:
@@ -374,8 +375,8 @@ def folder_named(code, at="/"):
         if code.startswith(plain(path) + "-") and (found := folder_named(code, path)): return found
     return ""
 
-def cursor_projects():
-    """The folders that Cursor wrote down as opened, by the name it gives a project's logs."""
+def grok_app_projects():
+    """The folders that the desktop app of Grok Build wrote down as opened, by the name it gives a project's logs."""
     out = collections.defaultdict(set)
     for app in ("Library/Application Support/Cursor", ".config/Cursor"):
         for file in glob.glob(f"{home}/{app}/User/workspaceStorage/*/workspace.json"):
@@ -383,7 +384,7 @@ def cursor_projects():
             if address.scheme == "file": out[plain(urllib.parse.unquote(address.path))].add(urllib.parse.unquote(address.path))
     return out
 
-def cursor_terminal(project):
+def grok_app_terminal(project):
     """The project's folder as the terminals in it say. A terminal can be in a folder below it."""
     for file in sorted(glob.glob(f"{home}/.cursor/projects/{project}/terminals/*")):
         for at in re.findall(r'^cwd: "(/[^"\n]*)"', open(file, errors="replace").read(), re.M)[:1]:
@@ -391,23 +392,23 @@ def cursor_terminal(project):
                 above = "/".join(at.split("/")[:n + 1])
                 if plain(above) == plain(project): return above
 
-def cursor():
-    opened = cursor_projects()
+def grok_app():
+    opened = grok_app_projects()
     for path in logs(".cursor/projects"):
         if "/agent-transcripts/" not in path: continue
-        stats["Cursor logs"] += 1
+        stats["Grok Build logs"] += 1
         project, _, session = path.partition("/.cursor/projects/")[2].partition("/agent-transcripts/")
         project, session = project.split("/")[0], session.split("/")[0].removesuffix(".jsonl")
-        folder = [*opened[plain(project)]][0] if len(opened[plain(project)]) == 1 else cursor_terminal(project) or folder_named(plain(project))
+        folder = [*opened[plain(project)]][0] if len(opened[plain(project)]) == 1 else grok_app_terminal(project) or folder_named(plain(project))
         at = os.stat(path).st_mtime_ns // 1000000
-        log_read("Cursor", path)
+        log_read("Grok Build", path)
         for r in lines(path):
             for i in items((r.get("message") or {}).get("content")) if r.get("role") == "assistant" else []:
                 if i.get("type") != "tool_use": continue
                 given = i.get("input") or {}
-                found = {skill_of("Cursor", given.get("path") or "", folder)} if i["name"] in ("Read", "ReadFile") else set()
-                if i["name"] == "Shell": found = printed("Cursor", given.get("command") or "", folder, given.get("working_directory"))
-                for skill in found - {None}: use("Cursor", skill, session, folder, "Read", at)
+                found = {skill_of("Grok Build", given.get("path") or "", folder)} if i["name"] in ("Read", "ReadFile") else set()
+                if i["name"] == "Shell": found = printed("Grok Build", given.get("command") or "", folder, given.get("working_directory"))
+                for skill in found - {None}: use("Grok Build", skill, session, folder, "Read", at)
 
 def opencode():
     base = os.path.join(home, ".local/share/opencode/opencode.db")
@@ -439,7 +440,7 @@ def one(count):
     count()
     return uses, stats, oldest
 with multiprocessing.get_context("fork").Pool(3, maxtasksperchild=1) as pool:
-    for found, numbers, starts in pool.map(one, (claude, codex, pi, cursor, opencode), chunksize=1):
+    for found, numbers, starts in pool.map(one, (claude, codex, pi, grok_app, opencode), chunksize=1):
         uses.update(found); stats.update(numbers); oldest.update(starts)
 
 theirs = {}
@@ -527,7 +528,7 @@ def rows_for(at, first=None, last=None, agent=None, repo=None):
         for k in {"sessions"} | kinds: totals[name][k].add((who, session))
     return {n: tuple(len(t[k]) for k in ("sessions", "typed", "called", "read")) for n, t in totals.items()}, dict(days)
 
-names = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "pi": "pi", "cursor": "Cursor"}
+names = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "pi": "pi", "grok": "Grok Build"}
 today = datetime.date.today()
 def ago(days): return today - datetime.timedelta(days=days)
 places = collections.Counter(main_folder(k[3]) for k in uses if max(times(uses, k)) >= (time.time() - 30 * 86400) * 1000 and (k[3].startswith(home + "/") or not k[3].startswith(TEMPORARY)))

@@ -47,7 +47,7 @@ CASES = [
     ("a command of Codex written as a list", "as-list", (0, 0, 1), "Codex"),
     ("a script of Codex that only prints a command", "only-text", None, ""),
     ("a log that Codex compressed", "compressed", (0, 0, 1), "Codex"),
-    ("a relative path in Cursor, read by a session and its helper", "by-cursor", (0, 0, 1), "Cursor"),
+    ("a relative path in the desktop app of Grok Build, read by a session and its helper", "by-app", (0, 0, 1), "Grok Build"),
     ("a call by OpenCode and by the helper of its helper", "by-helpers", (0, 1, 0), "OpenCode"),
     ("a call OpenCode keeps in a row of its own", "own-row", (0, 1, 0), "OpenCode"),
     ("a call of a Codex session that a later fork holds a copy of", "forked", (0, 0, 1), "Codex"),
@@ -92,11 +92,11 @@ codex("x8", {"type": "function_call", "name": "exec_command", "arguments": json.
 with open(home + "/.codex/sessions/x8.jsonl", "rb") as file: plain = file.read()
 os.remove(home + "/.codex/sessions/x8.jsonl")
 with open(home + "/.codex/sessions/x8.jsonl.zst", "wb") as file: file.write(b"\x28\xb5\x2f\xfd\xa0" + len(plain).to_bytes(4, "little") + (len(plain) << 3 | 1).to_bytes(3, "little") + plain)
-# Cursor writes no folder. This project is gone, and only Cursor's own record of it still says where it was.
+# The desktop app of Grok Build writes no folder. This project is gone, and only its own record of it still says where it was.
 gone = home + "/old app"
 write("Library/Application Support/Cursor/User/workspaceStorage/w1/workspace.json", json.dumps({"folder": "file://" + gone.replace(" ", "%20")}))
 for name in ("s1/s1", "s1/subagents/h1"): log(f".cursor/projects/{re.sub('[^A-Za-z0-9]+', '-', gone).strip('-')}/agent-transcripts/{name}.jsonl",
-    {"role": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"path": ".cursor/skills/by-cursor/SKILL.md"}}]}})
+    {"role": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"path": ".cursor/skills/by-app/SKILL.md"}}]}})
 log(".pi/agent/sessions/shop/p1.jsonl", {"type": "session", "id": "p1", "cwd": repo, "timestamp": stamp},
     {"type": "message", "timestamp": stamp, "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "read", "arguments": json.dumps({"path": path("astext")})}]}})
 
@@ -158,5 +158,5 @@ for what, skill, want, agent in CASES:
 shown = subprocess.run([program, "show", "forked"], capture_output=True, **SETTING).stdout
 case("a copy in a fork does not move the day a skill was last used", f"last on {earlier[:10]}" in shown)
 case("a log whose last line is still being written", "Could not decode" not in printed)
-case("every use has the folder its session was started in", folders.pop("by-cursor", "") == gone and set(folders.values()) == {repo})
+case("every use has the folder its session was started in", folders.pop("by-app", "") == gone and set(folders.values()) == {repo})
 sys.exit(1 if wrong else 0)

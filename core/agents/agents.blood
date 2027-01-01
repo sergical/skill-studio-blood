@@ -21,7 +21,13 @@ pub enum Want { Auto, Ask, Off }
 
 /// Which agent a row is about. Code that treats one agent differently asks for it by this, not by its name.
 @derive(Eq, Show, Copy, std.Json)
-pub enum Id { Claude, Codex, OpenCode, Pi, Cursor, Grok }
+pub enum Id {
+    Claude, Codex, OpenCode, Pi
+    /// Grok Build: the agent, and of its two programs the one for the terminal, `grok`.
+    Grok
+    /// The desktop app of Grok Build. It is never an agent of its own in an answer: see `Agent.programs`.
+    GrokApp
+}
 
 /// For which folders an agent looks for its settings files in a repo.
 @derive(Eq, Show, Copy, std.Json)
@@ -81,13 +87,16 @@ pub struct Agent {
     /// "Only when I ask" comes from `agents/openai.yaml` inside the skill, not from the skill's header.
     asks_by_sidecar: bool
     /// A skill that is only for when a person asks is not in the list its model gets, and its model can start it all the same when another skill's text names it. Asked of Claude Code 2.1.358, which refuses, and OpenCode 2.6.7, which does not, on 2026-12-30. Codex and pi have
-    /// no tool that starts a skill by name. Grok Build and Cursor were not asked.
+    /// no tool that starts a skill by name. Grok Build was not asked.
     starts_ask: bool
     /// What a person can choose for it alone, by a setting that no other agent reads. What is not here comes from the header, which the others read too.
     alone: Vec<Want>
     /// When two skills have one name it offers both. The others offer the first and hide the rest.
     keeps_same_name: bool
     checked: Checked
+    /// The programs of an agent that has two here which read other folders and settings: for Grok Build the one for the terminal, and the desktop app. Empty for any other agent, which its own row tells all of.
+    /// Such an agent's row has every folder that one of them reads, and the settings of the first. `alone` is then what holds for both.
+    programs: Vec<Agent> = []
 }
 
 fn checked(version: str, how: str) -> Checked { Checked { version: version.clone(), date: "2026-12-25", how: how.clone() } }
@@ -95,7 +104,45 @@ fn checked(version: str, how: str) -> Checked { Checked { version: version.clone
 /// The file with a person's choices, relative to the home folder. No agent reads it.
 pub const WANTS: str = ".agents/wants.toml"
 
-pub fn all() -> Vec<Agent> {
+/// Every agent there is, one row each.
+pub fn all() -> Vec<Agent> { as_agents(rows()) }
+
+/// `rows` with the two programs of Grok Build as one agent.
+fn as_agents(rows: Vec<Agent>) -> Vec<Agent> {
+    let out = rows.filter { a => !(a.id is .GrokApp) }
+    if rows.find({ a => a.id is .GrokApp }) is .Some(app) { for a in mut out { if a.id is .Grok { a = both(a, app) } } }
+    out
+}
+
+fn with_more(mine: Vec<str>, its: Vec<str>) -> Vec<str> {
+    let out = mine.clone()
+    for path in its { if !out.contains(path) { out.push(path.clone()) } }
+    out
+}
+
+/// Grok Build where both its programs are: `terminal` and the desktop `app`. The app has no setting for one skill, so nothing can be chosen for Grok Build alone.
+pub fn both(terminal: Agent, app: Agent) -> Agent {
+    Agent { reads: with_more(terminal.reads, app.reads), project_reads: with_more(terminal.project_reads, app.project_reads), alone: app.alone.clone(), programs: [terminal.clone(), app.clone()], ..terminal.clone() }
+}
+
+/// The programs of agent `a`, each as a row: itself when it has one.
+pub fn Agent.each_program(a: Agent) -> Vec<Agent> { if a.programs.is_empty() { [a.clone()] } else { a.programs.clone() } }
+
+/// The programs of all of `who`.
+pub fn programs_of(who: Vec<Agent>) -> Vec<Agent> {
+    let out: Vec<Agent> = []
+    for a in who { out.append_move(a.each_program()) }
+    out
+}
+
+/// Whether the desktop app of Grok Build is one of them.
+pub fn Agent.has_app(a: Agent) -> bool { a.each_program().any { p => p.id is .GrokApp } }
+
+/// What program `p` of agent `a` is called in a sentence.
+pub fn Agent.called(a: Agent, p: Agent) -> str { if a.programs.is_empty() { a.name.clone() } else if p.id is .GrokApp { "${a.name} (desktop app)" } else { "${a.name} (terminal)" } }
+
+/// One row for each program.
+fn rows() -> Vec<Agent> {
     [
         Agent {
             id: .Claude, name: "Claude Code", key: "claude", reads: [".claude/skills"], named: [], moved_by: [], project_reads: [".claude/skills"],
@@ -144,9 +191,9 @@ pub fn all() -> Vec<Agent> {
             checked: checked("1.12.0", "asked with a stand-in model on 2026-12-29: a repo's settings, and trust. The rest was read in 1.11.0: its docs/skills.md and its code (core/skills.js, core/package-manager.js): project folders before global ones, .agents/skills in every folder up to the repo's root, grouping folders but not inside a skill. No limit for its list: asked on 2026-12-30 with 300 skills of 1,000 characters"),
         },
         Agent {
-            id: .Cursor, name: "Cursor", key: "cursor", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
+            id: .GrokApp, name: "Grok Build", key: "grok", reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
             named: [], moved_by: [], project_reads: [".cursor/skills", ".agents/skills", ".claude/skills", ".codex/skills", ".grok/skills"],
-            walks_up: [], to_top: false, nested: .Everywhere, project_first: true, switch_file: "", settings: [], logs: "",
+            walks_up: [], to_top: false, nested: .Everywhere, project_first: true, switch_file: "", settings: [], logs: ".cursor/projects",
             repo_switch: [], repo_own: true,
             repo_settings: [], trust: "",
             names_by_folder: false,
@@ -198,7 +245,7 @@ fn said(variables: Map<str, str>, name: str) -> str { variables.lookup_str(name)
 
 /// Every agent as it is set up here: its folders where the environment `variables` put them, as whole paths. The one place that knows how an agent's folder moves.
 pub fn here(home: str, variables: Map<str, str>) -> Vec<Agent> {
-    at(home, all().map { a => match a.id {
+    as_agents(at(home, rows().map { a => match a.id {
         .Claude => a.moved(".claude", said(variables, "CLAUDE_CONFIG_DIR"), "CLAUDE_CONFIG_DIR"),
         .Codex => a.moved(".codex", said(variables, "CODEX_HOME"), "CODEX_HOME"),
         .Grok => a.moved(".grok", said(variables, "GROK_HOME"), "GROK_HOME"),
@@ -215,8 +262,8 @@ pub fn here(home: str, variables: Map<str, str>) -> Vec<Agent> {
             if !db.is_empty() && db != ":memory:" { out.logs = std.path.join(std.path.parent(out.logs) ?? "", db) }
             out
         }
-        .Cursor => a.clone(),
-    } })
+        .GrokApp => a.clone(),
+    } }))
 }
 
 /// The variables, each with the value, that alone would make `file` one of the settings files of agent `id`: which of them did is not known. The first goes before the others.
@@ -234,10 +281,10 @@ pub fn could_move(id: Id, home: str, file: str) -> Vec<(str, str)> {
     out
 }
 
-/// Whether Grok Build leaves out the skill it knows as `name` and reaches at `path`: it takes these names in the folders of Claude Code and Cursor for skills those agents came with.
+/// Whether Grok Build leaves out the skill it knows as `name` and reaches at `path`: it takes these names in `.claude` and `.cursor` for skills that came with Claude Code or with its own desktop app.
 pub fn left_out(path: str, name: str) -> bool {
-    let (claude, cursor): (Vec<str>, Vec<str>) = (["pdf", "docx", "xlsx", "pptx", "skill-creator"], [
+    let (claude, app): (Vec<str>, Vec<str>) = (["pdf", "docx", "xlsx", "pptx", "skill-creator"], [
         "babysit", "canvas", "create-hook", "create-rule", "create-skill", "create-subagent", "loop", "migrate-to-skills", "sdk", "shell", "split-to-prs", "statusline", "update-cli-config", "update-cursor-settings",
     ])
-    (path.contains("/.claude/") && claude.contains(name)) || (path.contains("/.cursor/") && cursor.contains(name))
+    (path.contains("/.claude/") && claude.contains(name)) || (path.contains("/.cursor/") && app.contains(name))
 }

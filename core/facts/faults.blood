@@ -14,9 +14,10 @@ pub struct Mended { flaws: Vec<Flaw>, yaml: str, head: str }
 
 /// The flaw of skill `s` for which agent `a` does not load it.
 pub fn refused(a: agents.Agent, s: Skill) -> Option<Flaw> { s.flaws.find { x => refuses(a, x) } }
-pub fn refuses(a: agents.Agent, x: Flaw) -> bool { x.by.contains(a.id) }
+/// Of an agent with two programs, whether both do not.
+pub fn refuses(a: agents.Agent, x: Flaw) -> bool { a.each_program().all { p => x.by.contains(p.id) } }
 /// The flaw for which agent `a` keeps skill `s` from its model, and has it only for the person.
-pub fn withheld(a: agents.Agent, s: Skill) -> Option<Flaw> { s.flaws.find { x => x.holds.contains(a.id) } }
+pub fn withheld(a: agents.Agent, s: Skill) -> Option<Flaw> { s.flaws.find { x => a.each_program().all { p => x.holds.contains(p.id) } } }
 
 /// The keys that agents know at the top of a header.
 const KEYS: Vec<str> = ["name", "description", "license", "compatibility", "metadata", "allowed-tools", "argument-hint", "disable-model-invocation", "user-invocable", "model"]

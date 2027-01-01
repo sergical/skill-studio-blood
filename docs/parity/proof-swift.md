@@ -10,65 +10,26 @@ Checked on 29 December 2026, macOS 27.3.1, Xcode 27.3, on a busy Mac (load 10 to
 Step 27 put the real program in its place and checked again on 30 December, on a home with 202 made-up skills: see
 [With the real program](#with-the-real-program). Where the two differ, that part holds.
 
-![Light](../../window/shots/light.png)
-![Dark](../../window/shots/dark.png)
-![An agent refuses the skill](../../window/shots/broken-header.png)
-![A script that may hide its code](../../window/shots/script.png)
-![Two copies of one name](../../window/shots/copies.png)
-![A part was done, with Undo](../../window/shots/partial.png)
-![After a broken answer](../../window/shots/broken.png)
-![The login shell did not answer, so nothing can be changed](../../window/shots/silent-shell.png)
-![A folder that could not be read: Not known, and at least so many](../../window/shots/unread.png)
-![A change made again](../../window/shots/redo.png)
-![One change runs, the next one waits](../../window/shots/working.png)
-![macOS keeps the app out of a folder](../../window/shots/closed-folder-light.png)
-![The same in the dark](../../window/shots/closed-folder-dark.png)
-![macOS does not tell of changes](../../window/shots/not-followed-light.png)
-![The same in the dark](../../window/shots/not-followed-dark.png)
-![Activity: thirty days](../../window/shots/activity-light.png)
-![The same in the dark](../../window/shots/activity-dark.png)
-![One day of it](../../window/shots/activity-day-light.png)
-![The same in the dark](../../window/shots/activity-day-dark.png)
-![An agent whose uses are not known](../../window/shots/activity-not-known-light.png)
-![The same in the dark](../../window/shots/activity-not-known-dark.png)
-![Claude Code's history cannot be read, so no day is whole](../../window/shots/activity-unreadable-light.png)
-![The same in the dark](../../window/shots/activity-unreadable-dark.png)
-![The first count failed](../../window/shots/activity-failed-light.png)
-![The same in the dark](../../window/shots/activity-failed-dark.png)
-![Past changes, one of them not finished](../../window/shots/changes-light.png)
-![The same in the dark](../../window/shots/changes-dark.png)
-![The last changes on the page of a skill](../../window/shots/changes-of-skill-light.png)
-![The same in the dark](../../window/shots/changes-of-skill-dark.png)
+[pictures.py](../../window/checks/pictures.py) takes them of the real app on made-up skills. The states that need a stand-in, such as a broken answer or a closed folder, were looked at too and have no picture here.
+
 ![Home: what needs me, and beside it what is used](../../window/shots/home-light.png)
 ![The same in the dark](../../window/shots/home-dark.png)
-![Further down: the advice](../../window/shots/home-advice-light.png)
-![The same in the dark](../../window/shots/home-advice-dark.png)
-![Nothing needs me](../../window/shots/home-without-light.png)
-![The same in the dark](../../window/shots/home-without-dark.png)
+![The page of a skill](../../window/shots/skill-light.png)
+![The same in the dark](../../window/shots/skill-dark.png)
+![All skills by agents](../../window/shots/grid-light.png)
+![The same in the dark](../../window/shots/grid-dark.png)
+![Activity: thirty days](../../window/shots/activity-light.png)
+![The same in the dark](../../window/shots/activity-dark.png)
+![Past changes](../../window/shots/changes-light.png)
+![The same in the dark](../../window/shots/changes-dark.png)
 ![The page of an agent whose list had no room](../../window/shots/agent-claude-light.png)
 ![The same in the dark](../../window/shots/agent-claude-dark.png)
-![The end of that page](../../window/shots/agent-claude-end-light.png)
-![After "Make room for all of it"](../../window/shots/agent-claude-undo-light.png)
 ![One without a limit, with skills it cannot load](../../window/shots/agent-pi-light.png)
 ![The same in the dark](../../window/shots/agent-pi-dark.png)
-![One without a history](../../window/shots/agent-cursor-light.png)
-![The same in the dark](../../window/shots/agent-cursor-dark.png)
-![A skill of an agent, with the way back above the list](../../window/shots/agent-skill-light.png)
-![The same in the dark](../../window/shots/agent-skill-dark.png)
-![All skills by agents, with one cell just turned off and its Undo](../../window/shots/grid-light.png)
-![The same in the dark](../../window/shots/grid-dark.png)
-![Filters on: what Codex loads, with a problem](../../window/shots/grid-problem-light.png)
-![The same in the dark](../../window/shots/grid-problem-dark.png)
-![Sorted by the uses of the chosen agent](../../window/shots/grid-uses-codex-light.png)
-![The same in the dark](../../window/shots/grid-uses-codex-dark.png)
-![Filters that leave nothing](../../window/shots/grid-empty-light.png)
-![The same in the dark](../../window/shots/grid-empty-dark.png)
-![The list, sorted by uses](../../window/shots/list-uses-light.png)
-![The same in the dark](../../window/shots/list-uses-dark.png)
+![Grok Build, with a skill that it leaves out](../../window/shots/agent-grok-light.png)
+![The same in the dark](../../window/shots/agent-grok-dark.png)
 ![No skill at all](../../window/shots/home-empty-light.png)
 ![The same in the dark](../../window/shots/home-empty-dark.png)
-![First start without any history: no Activity in the sidebar](../../window/shots/activity-first-start-light.png)
-![The same in the dark](../../window/shots/activity-first-start-dark.png)
 
 ```sh
 window/run.sh build && python3 window/checks/setup.py   # first run and Settings, with Accessibility access
@@ -119,7 +80,7 @@ Where a path is a link macOS would follow the folder it leads to, so the folder 
 | Commands in a terminal, folders that come and go | `set`, `add`, `remove`, `undo`; a skill folder made and deleted; the first skill of an agent that had no skills folder; a link to a skill elsewhere, an edit there, and that folder deleted; `config.toml` edited; all of `~/.claude` moved away and back. Each was there within a second |
 | Ten minutes of agents' logs | 45,007 writes to 13 files of six agents: no look, so nothing to draw, and 1.8 s of processor time in all. An edit after another 40 s of it was heard |
 | Killed during a look, crashing, hanging | The old list stayed, with one line and Try Again. It tried once more by itself 5 s later and then no more. A hang shows after 10 s |
-| A folder that macOS keeps closed | With an answer made up by the stand-in: the line in the pictures. The button opened "Files & Folders" in System Settings for a folder in Documents. "Permission denied" keeps its own line, without that button |
+| A folder that macOS keeps closed | With an answer made up by the stand-in: one line that says so. The button opened "Files & Folders" in System Settings for a folder in Documents. "Permission denied" keeps its own line, without that button |
 | Links | Each within about 0.1 s: a skill edited behind a link inside a plugin's folder of Codex; the link that `CODEX_HOME` goes through replaced in one move, and an edit where it leads then. 200 writes to a log there caused no look. The same link replaced by one to the same place and then by another one, and its folder moved aside with a new one put at its name: heard. 200 files made beside the link caused no look. 400 links in one folder take one open file |
 | macOS loses changes | While many programs write, `fseventsd` never tells of some: of 25 files written it named 8, and in a worse hour 28 of 600, to a small program with none of our code. So when the person comes back to the window all is read again, but not twice within three seconds, and after a change that runs: a test in which macOS tells nothing. With the grid of 444 skills scrolled down, the choice and the rows stayed in place; the times are in [The list, its filters and the grid](#the-list-its-filters-and-the-grid) |
 | Each path that macOS names | A test gives the watcher one event for one change: a file, a setting, a new link, a folder that is gone, and an event without a path. Each brings exactly one look |
@@ -183,7 +144,7 @@ Step 28b, on 30 December, on the same home. It stands beside the skills of an ag
 
 | Asked | Seen |
 |---|---|
-| The numbers | Equal to `limit`, `uses` and `look` of the same home, in one test: for Claude Code, whose list had no room, Codex without a list, pi without a limit and Cursor without a history |
+| The numbers | Equal to `limit`, `uses` and `look` of the same home, in one test: for Claude Code, whose list had no room, Codex without a list, pi without a limit and Grok Build without a history |
 | The list it got last | How many skills came whole, shortened, by name alone or not at all, the room and what the list took are fields of [`limit`](../json.md#limit). Without a limit or a list its own words stand there |
 | What fills it most | `longest` of `limit`: the five skills that take the most with their whole description, also when the last list gave them by name alone |
 | What stops it | The problems of `look` that name this agent, in the rows of Home. That its list had no room stands above as a problem, beside the list and with the same button, in the words of `look`. Below it is then "No other problems", and "Nothing stops it" only where the list had room too |

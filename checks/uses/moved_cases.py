@@ -3,7 +3,7 @@
 Usage: moved_cases.py [PROGRAM]. It prints a line for each case and exits with 1 when one is wrong. Beside each case stands what to change when it fails.
 The lines of Grok Build have the shape that versions 0.1.220 and 1.0.122 write; grok.py asks the real one.
 """
-import glob, json, os, shutil, sqlite3, subprocess, sys, tempfile, time
+import glob, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
 
 program = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "out/skill-studio")
 place = tempfile.TemporaryDirectory()
@@ -140,7 +140,13 @@ case("pi: skills in the folders its own settings name", (before, got) == ([], [(
 home = f"{root}/grok"
 os.makedirs(home + "/.grok/daemon/run/x")
 got = ask(home)
-case("grok: sessions its background service keeps are named, not left out silently", next(a for a in got["agents"] if a["id"] == "grok")["why"] is not None and counts(got) == WANT["grok"], got["agents"])
+case("Grok Build: sessions its background service keeps are named, not left out silently", next(a for a in got["agents"] if a["id"] == "grok")["why"] is not None and counts(got) == WANT["grok"], got["agents"])
+
+# The desktop app of Grok Build keeps its sessions elsewhere. Both programs are one agent. When this fails: `uses.writer` or `uses.places_of`.
+app = f"{home}/.cursor/projects/{re.sub('[^A-Za-z0-9]+', '-', home + '/shop').strip('-')}/agent-transcripts/a1/a1.jsonl"
+log(app, 1, {"role": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"path": home + "/.agents/skills/shared/SKILL.md"}}]}})
+got = ask(home)
+case("Grok Build: the sessions of its desktop app and of its program for the terminal count together", counts(got) == [("own-grok", 1, 0, 0, 1), ("shared", 2, 1, 1, 2)] and {u["agent"] for u in got["uses"]} == {"grok"}, counts(got))
 
 def codex(own, folder, session, repo, ago, path, began=None):
     log(f"{own}/{folder}/{session}.jsonl", ago, {"type": "session_meta", "timestamp": at(began or ago), "payload": {"id": session, "cwd": repo}},
@@ -208,14 +214,14 @@ grok(own, "g1", home + "/shop", 1, said("/shared x /off y", promptIndex=0))
 history = glob.glob(own + "/sessions/*/g1/chat_history.jsonl")[0]
 os.chmod(history, 0)
 closed = ask(home)
-case("grok: a chat history that cannot be read is named, and makes no 0", used_of(closed) is None and any(u["path"] == history for u in closed["unread"]), [used_of(closed), closed["unread"]])
+case("Grok Build: a chat history that cannot be read is named, and makes no 0", used_of(closed) is None and any(u["path"] == history for u in closed["unread"]), [used_of(closed), closed["unread"]])
 os.chmod(history, 0o600)
-case("grok: once it can be read the skill it loaded counts, and not the one that is off", counts(ask(home)) == [("shared", 1, 1, 0, 0)], counts(ask(home)))
+case("Grok Build: once it can be read the skill it loaded counts, and not the one that is off", counts(ask(home)) == [("shared", 1, 1, 0, 0)], counts(ask(home)))
 
 # A fork holds copies of two days, and the session it was made from is gone. When this fails: `uses.grok_event`.
 home = new_home("grok-days")
 own = home + "/.grok"; HOME[own] = home
 grok(own, "g2", home + "/shop", 1, {**said("/shared"), "ago": 5}, {**said("/shared"), "ago": 3}, origin="g1")
 got = ask(home)
-case("grok: a fork alone gives each day of the session it was made from", counts(got) == [("shared", 1, 1, 0, 0)] and [u["at"][:10] for u in got["uses"]] == [day(3), day(5)], got["uses"])
+case("Grok Build: a fork alone gives each day of the session it was made from", counts(got) == [("shared", 1, 1, 0, 0)] and [u["at"][:10] for u in got["uses"]] == [day(3), day(5)], got["uses"])
 sys.exit(1 if wrong else 0)

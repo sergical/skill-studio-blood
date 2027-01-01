@@ -89,16 +89,21 @@ pub fn skill_in(folder: str, src: [u8], mut y: Yaml) -> Skill {
     skill.name = text_at(y.doc, head, root, "name")
     skill.description = text_at(y.doc, head, root, "description")
     skill.when = chars(text_at(y.doc, head, root, "when_to_use").trim())
-    // The others, or Cursor, whose reading is not known, go by it as it stands.
-    skill.asks.append_move(who_asks(word_at(y.doc, head, root, ASK)).filter { id => !odd || id is .Cursor })
-    skill.stops.append_move(who_stops(word_at(y.doc, head, root, HAND)).filter { id => !odd || id is .Cursor })
+    // The others, or the desktop app of Grok Build, whose reading is not known, go by it as it stands.
+    skill.asks.append_move(who_asks(word_at(y.doc, head, root, ASK)).filter { id => !odd || id is .GrokApp })
+    skill.stops.append_move(who_stops(word_at(y.doc, head, root, HAND)).filter { id => !odd || id is .GrokApp })
     if !odd { skill.opencode_auto = auto_in(y.doc, head, root) }
     skill.author_stops = if std.bytes.find(head, 0, head.len(), keys.MARK) < head.len() { who_stops(hand_before(text)).filter { id => !skill.deaf.contains(id) } } else { skill.stops.clone() }
     skill
 }
 
 /// How the header of skill `s` alone makes agent `a` stand to it. An agent that obeys both lines does not have a skill that neither the model nor the person can start. Codex does not read it.
-pub fn by_header(a: agents.Agent, s: Skill) -> agents.Want { if withheld(a, s) is .Some(_) { .Ask } else if !s.asks.contains(a.id) { .Auto } else if s.stops.contains(a.id) { .Off } else { .Ask } }
+/// Of an agent with two programs it is the one that goes furthest: it has the skill while one of them does.
+pub fn by_header(a: agents.Agent, s: Skill) -> agents.Want {
+    let each = a.programs.map { p => by_header(p, s) }
+    if !each.is_empty() { return if each.contains(.Auto) { .Auto } else if each.contains(.Ask) { .Ask } else { .Off } }
+    if withheld(a, s) is .Some(_) { .Ask } else if !s.asks.contains(a.id) { .Auto } else if s.stops.contains(a.id) { .Off } else { .Ask }
+}
 
 /// The file beside a `SKILL.md` that only Codex reads.
 pub const SIDECAR: str = "agents/openai.yaml"

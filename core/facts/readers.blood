@@ -7,10 +7,10 @@ namespace facts
 /// A `deaf` one does not hear a line about that which is added at the end of the header.
 struct Reading { no: Option<str>, held: bool, name: str, about: str, asks: bool, stops: bool, auto: str, deaf: bool }
 
-/// The agents that were read or asked. Cursor needs an account: that it loads every skill is a guess.
+/// The agents that were read or asked. The desktop app of Grok Build needs an account: that it loads every skill is a guess.
 const READERS: Vec<agents.Id> = [.Claude, .Codex, .OpenCode, .Pi, .Grok]
 
-/// What agent `id` takes for yes, of a word as it stands in the header, with its quotes. All else is no. For Cursor it is a guess.
+/// What agent `id` takes for yes, of a word as it stands in the header, with its quotes. All else is no. For the desktop app of Grok Build it is a guess.
 fn yes(id: agents.Id, word: str) -> bool {
     let text = std.text.lower(bare(word).trim())
     let plain = ["true", "True", "TRUE"].any { w => w == word }
@@ -22,8 +22,8 @@ fn yes(id: agents.Id, word: str) -> bool {
     }
 }
 /// The agents that wait for the person when `disable-model-invocation` says `word`, and those that keep the person from starting the skill when `user-invocable` does. Codex, OpenCode and pi do not know the second key.
-pub fn who_asks(word: Option<str>) -> Vec<agents.Id> { let all: Vec<agents.Id> = [.Claude, .OpenCode, .Pi, .Cursor, .Grok]; all.filter { id => word is .Some(w) && yes(id, w) } }
-pub fn who_stops(word: Option<str>) -> Vec<agents.Id> { let all: Vec<agents.Id> = [.Claude, .Cursor, .Grok]; all.filter { id => word is .Some(w) && !yes(id, w) } }
+pub fn who_asks(word: Option<str>) -> Vec<agents.Id> { let all: Vec<agents.Id> = [.Claude, .OpenCode, .Pi, .GrokApp, .Grok]; all.filter { id => word is .Some(w) && yes(id, w) } }
+pub fn who_stops(word: Option<str>) -> Vec<agents.Id> { let all: Vec<agents.Id> = [.Claude, .GrokApp, .Grok]; all.filter { id => word is .Some(w) && !yes(id, w) } }
 
 /// `word` without the quotes around it. One that is not closed stays.
 fn bare(word: str) -> str { if word.len() > 1 && ["\"", "'"].any({ q => word.starts_with(q) && word.ends_with(q) }) { word[1..word.len() - 1].clone() } else { word.clone() } }

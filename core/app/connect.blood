@@ -25,7 +25,7 @@ fn server_files(a: agents.Agent, home: str) -> Vec<str> {
         .Codex | .Grok => [a.switch_file.clone()],
         .OpenCode => { let all = a.settings.clone(); all.reverse(); all }
         .Pi => [std.path.join(beside, "mcp.json")],
-        .Cursor => [std.path.join(home, ".cursor/mcp.json")],
+        .GrokApp => [std.path.join(home, ".cursor/mcp.json")],
     }
 }
 
@@ -84,11 +84,18 @@ fn entry_of(a: agents.Agent, home: str) -> Result<Option<(OurEntry, str)>, str> 
     .Ok(.None)
 }
 
+/// Of an agent with two programs, what is so for both, and else what is left to do.
 fn served(a: agents.Agent, home: str, own: Vec<str>) -> Served needs { disk.Read } {
+    let each = a.each_program().map { p => served_to(p, home, own) }
+    for s in [Served.Unknown, .Elsewhere, .Not] { if each.contains(s) { return s } }
+    .Here
+}
+
+fn served_to(a: agents.Agent, home: str, own: Vec<str>) -> Served needs { disk.Read } {
     match entry_of(a, home) { .Err(_) => .Unknown, .Ok(.None) => .Not, .Ok(.Some((e, _))) => if e.command == own { .Here } else { .Elsewhere } }
 }
 
-/// The command of agent `a` that adds the server. Cursor has none, and asks the person itself once it is given this address.
+/// The command of agent `a` that adds the server. The desktop app of Grok Build has none, and asks the person itself once it is given this address.
 fn adding(a: agents.Agent, own: Vec<str>) -> (tools.Tool, Vec<str>) {
     let (tool, args): (tools.Tool, Vec<str>) = match a.id {
         .Claude => (.Claude, ["mcp", "add", "--scope", "user", SERVER, "--"]),
@@ -96,8 +103,8 @@ fn adding(a: agents.Agent, own: Vec<str>) -> (tools.Tool, Vec<str>) {
         .OpenCode => (.OpenCode, ["mcp", "add", "--global", SERVER, "--"]),
         .Pi => (.Pi, ["mcp", "add", SERVER, "--"]),
         .Grok => (.Grok, ["mcp", "add", SERVER, "--"]),
-        .Cursor => {
-            let told = std.json.encode(CursorServer { command: own[0].clone(), args: own.slice(1, own.len()) })
+        .GrokApp => {
+            let told = std.json.encode(DeeplinkServer { command: own[0].clone(), args: own.slice(1, own.len()) })
             let code = std.enc.base64_str(told, .Standard).replace("+", "%2B").replace("/", "%2F").replace("=", "%3D")
             return (.Open, ["cursor://anysphere.cursor-deeplink/mcp/install?name=${SERVER}&config=${code}"])
         }
@@ -107,7 +114,7 @@ fn adding(a: agents.Agent, own: Vec<str>) -> (tools.Tool, Vec<str>) {
 }
 
 @derive(std.Json)
-struct CursorServer { command: str, args: Vec<str> }
+struct DeeplinkServer { command: str, args: Vec<str> }
 
 fn program_name(t: tools.Tool) -> str { match t { .Codex => "codex", .OpenCode => "opencode", .Pi => "pi", .Grok => "grok", .Open => "open", _ => "claude" } }
 
@@ -128,9 +135,12 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
     let these = if given.is_empty() { r.who.clone() } else { r.all.filter { a => given.contains(a.key) } }
     let (lines, done, failed): (Vec<str>, u64, u64) = ([], 0, 0)
     let hidden = these.filter { a => r.hidden.any { h => h.id == a.id } }
-    for a in these {
+    // Each program of an agent keeps servers of its own.
+    let each: Vec<agents.Agent> = []
+    for a in these { if hidden.any({ h => h.id == a.id }) { each.push(a.clone()) } else { each.append_move(a.each_program().map { p => agents.Agent { name: a.called(p), ..p.clone() } }) } }
+    for a in each {
         if hidden.any({ h => h.id == a.id }) { failed += 1; lines.push("${a.name} was not connected. It is hidden, so nothing is written in its settings."); continue }
-        let was = served(a, r.home, own)
+        let was = served_to(a, r.home, own)
         if was is .Here { done += 1; lines.push("${a.name} is connected already."); continue }
         // An agent writes the entry anew, so what else the person set there would be gone.
         let (old, file) = match entry_of(a, r.home) {
@@ -151,7 +161,7 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
             lines.push("${a.name} was not connected. ${why}${back}")
             continue
         }
-        if a.id is .Cursor { done += 1; lines.push("Cursor opens and asks whether to add the server."); continue }
+        if a.id is .GrokApp { done += 1; lines.push("${a.name} opens and asks whether to add the server."); continue }
         if entry_of(a, r.home) is .Ok(.Some((e, at))) && e.command == own { done += 1; lines.push("Connected ${a.name}. It has the tools from its next session on. The entry ${SERVER} is in ${answer.short(r.home, at)}.") } else { failed += 1; lines.push("${a.name} says it added the server, but its settings do not have it.") }
     }
     let end: answer.End = if failed == 0 { .Done } else if done == 0 { .Failed } else { .Partial }

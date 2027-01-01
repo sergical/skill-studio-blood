@@ -2,7 +2,7 @@
   "name": "skill-studio",
   "version": "0.0.0",
   "description": "See the skills your coding agents load, and turn each one on, off or to ask, from the terminal.",
-  "keywords": ["agent-skills", "claude-code", "codex", "cursor", "opencode", "skills"],
+  "keywords": ["agent-skills", "claude-code", "codex", "grok-build", "opencode", "skills"],
   "homepage": "https://github.com/sergical/skill-studio#readme",
   "bugs": "https://github.com/sergical/skill-studio/issues",
   "license": "MIT",

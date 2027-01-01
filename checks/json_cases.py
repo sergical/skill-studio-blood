@@ -65,7 +65,8 @@ def ask(home, *args, **more):
 
 
 TWO = (".claude", ".codex")
-AGENTS = (*TWO, ".config/opencode", ".pi/agent", ".cursor", ".grok")
+# Grok Build is its program for the terminal alone here, which can have one skill off by itself. Where its desktop app is there too, a case adds APP.
+AGENTS, APP = (*TWO, ".config/opencode", ".pi/agent", ".grok"), ".cursor"
 
 
 def new_home(names=("pdf", "notes"), agents=AGENTS):
@@ -137,7 +138,7 @@ def what_cannot_be_read():
     with closed(home / "Documents", home / ".codex/skills"):
         shown = ask(home, "show", "pdf")
         # When these fail: `scan.follow`, `scan.settle`, or `answer.unread`.
-        case("a closed folder and a link into one are each named, with the agents they count for, and a dead link is not among them", [(u["path"], u["agents"], u["privacy"], bool(u["why"])) for u in shown["data"]["unread"]] == [(str(team), ["claude", "opencode", "cursor", "grok"], False, True), (str(home / ".codex/skills"), ["codex", "cursor"], False, True)] and not shown["next"], [shown["data"], shown["next"]])
+        case("a closed folder and a link into one are each named, with the agents they count for, and a dead link is not among them", [(u["path"], u["agents"], u["privacy"], bool(u["why"])) for u in shown["data"]["unread"]] == [(str(team), ["claude", "opencode", "grok"], False, True), (str(home / ".codex/skills"), ["codex"], False, True)] and not shown["next"], [shown["data"], shown["next"]])
         case("every other skill is there, with the state it had", {name: stands(home, name) for name in was} == was, was)
         # When this fails: `summary` in the package `app`.
         text = run(home, "look").stdout
@@ -208,14 +209,14 @@ def what_cannot_be_read():
     with (home / ".agents/skills/notes/SKILL.md").open("a") as f: f.write("é" * 1_500_000)
     long = ask(home, "show", "notes")
     load = [[agent for agent, loads, _ in stands(h, "theirs")[0][1] if loads] for h in (home, shared)]
-    case("a skill Claude Code keeps for itself is loaded by each other agent that looks that deep in that folder", load == [["opencode", "cursor", "grok"], ["codex", "opencode", "pi", "cursor", "grok"]], load)
+    case("a skill Claude Code keeps for itself is loaded by each other agent that looks that deep in that folder", load == [["opencode", "grok"], ["codex", "opencode", "pi", "grok"]], load)
 
     case("a SKILL.md of 3 MB is read up to 2 MB, and that is said", long["end"] == "Done" and 1_000_000 < len(long["data"]["skills"][0]["text"]) <= 1_048_576 and "more than 2 MB" in long["said"] and "more than 2 MB" in run(home, "look").stdout, long["said"])
 
     # An author's `user-invocable: false`. When these fail: `view.rule_of`, or `fulfil` in the package `app`.
     home = new_home(); own = home / ".agents/skills/pdf/SKILL.md"; own.write_text(own.read_text().replace("---\n", "---\nuser-invocable: false\n", 1)); was = files(home)
     only = {agent: state for agent, loads, state in stands(home, "pdf")[0][1] if loads}
-    case("a skill its author keeps from the person is agent-only where the agent obeys that", only.get("cursor") == only.get("grok") == "agent-only" and only["codex"] == "auto", only)
+    case("a skill its author keeps from the person is agent-only where the agent obeys that", only.get("grok") == "agent-only" and only["codex"] == "auto", only)
     ask(home, "set", "pdf", "ask"); asked = {state for _, loads, state in stands(home, "pdf")[0][1] if loads}; ask(home, "undo")
     case("ask leaves the person able to start it, and undo brings the author's line back", asked == {"ask"} and files(home) == was, asked)
 
@@ -281,11 +282,11 @@ def faults_in_a_header():
     text = "---\r\nname: pdf\r\ndescription: Fill in forms. Use when: a file ends in .pdf\r\nlicense: MIT\r\n---\r\nSteps: one.\r\n"; at["pdf"].write_bytes(text.encode()); at["notes"].write_text("---\nname: notes\n---\nUse notes.\n")
     was = files(home); found = ask(home, "list", "--problems"); rows = {s["name"]: s for s in found["data"]["skills"]}; x = rows["pdf"]["header"]
     case("list --problems has the skills that an agent refuses and no other, with the agents, the line and the words", sorted(rows) == ["notes", "pdf"] and [(f["line"], f["agents"]) for f in x["faults"]] == [(3, ["pi"])] and "colon" in x["faults"][0]["why"] and x["can_fix"], found)
-    case("the same row is in list, and the other agents have the skill", {k: v for k, v in rows["pdf"].items() if k != "scripts"} == next(s for s in ask(home, "list")["data"]["skills"] if s["name"] == "pdf") and [e["agent"] for e in rows["pdf"]["each"] if e["loads"]] == ["codex", "opencode", "cursor", "grok"], rows)
+    case("the same row is in list, and the other agents have the skill", {k: v for k, v in rows["pdf"].items() if k != "scripts"} == next(s for s in ask(home, "list")["data"]["skills"] if s["name"] == "pdf") and [e["agent"] for e in rows["pdf"]["each"] if e["loads"]] == ["codex", "opencode", "grok"], rows)
     seen = [ask(home, "show", "pdf"), ask(home, "look"), ask(home, "fix", "pdf", "--preview")]
     case("show and look offer fix, and its preview has the line before and after", ["fix", "pdf"] in [n["args"] for n in seen[0]["next"]] and "skill-studio fix pdf" in seen[1]["said"] and 'description: "Fill in forms. Use when: a file ends in .pdf"' in seen[2]["said"] and files(home) == was, seen)
     done = ask(home, "fix", "pdf"); mended = text.replace("Fill in forms. Use when: a file ends in .pdf", '"Fill in forms. Use when: a file ends in .pdf"').encode()
-    case("fix writes the quotes and no other byte, and every agent has the skill", done["end"] == "Done" and at["pdf"].read_bytes() == mended and done["data"]["skills"][0]["header"] is None and sum(e["loads"] for e in done["data"]["skills"][0]["each"]) == 5, done)
+    case("fix writes the quotes and no other byte, and every agent has the skill", done["end"] == "Done" and at["pdf"].read_bytes() == mended and done["data"]["skills"][0]["header"] is None and sum(e["loads"] for e in done["data"]["skills"][0]["each"]) == 4, done)
     asked = [ask(home, "set", "pdf", to)["end"] for to in ("ask", "off")]; back = [ask(home, "undo")["end"] for _ in range(2)]
     case("ask and off work on a mended skill as on any other", asked + back == ["Done"] * 4 and at["pdf"].read_bytes() == mended, [asked, back])
     ends = [ask(home, "undo"), at["pdf"].read_bytes() == text.encode(), ask(home, "redo"), at["pdf"].read_bytes() == mended]
@@ -422,7 +423,7 @@ def one_agent_and_many_skills():
     back = ask(home, "set", "both", "auto", "--agent", "pi", "--preview")
     case("pi's own off can be taken back where another copy of the skill says otherwise", back["end"] == "Done" and files(home) == was, back["said"])
     no = ask(home, "set", "pdf", "ask", "--agent", "pi")
-    case("ask for an agent that only has the shared header is refused, names who else would change, and gives the command for all", no["end"] == "Failed" and "Claude Code, OpenCode, Cursor and Grok Build go by the same header" in no["said"] and [n["args"] for n in no["next"]] == [["set", "pdf", "ask"]] and files(home) == was, no)
+    case("ask for an agent that only has the shared header is refused, names who else would change, and gives the command for all", no["end"] == "Failed" and "Claude Code, OpenCode and Grok Build go by the same header" in no["said"] and [n["args"] for n in no["next"]] == [["set", "pdf", "ask"]] and files(home) == was, no)
 
     # When this fails: `set` in the package `app`, which looks at every name before it plans.
     no = ask(home, "set", "pdf", "nope", "asked", "nada", "off")
@@ -450,10 +451,11 @@ def one_agent_and_many_skills():
     case("a choice that nothing could keep is not stored: it stands so already, or it takes the agent's own off back", (same["end"], same["undo"], kept, ends) == ("Done", None, True, ["Done", "Done"]) and "pdf" not in (home / ".agents/wants.toml").read_text() and "off" not in str(stands(home, "pdf")), [same["said"], ends])
     # Whom a refusal names would change with the header. When this fails: `state_with`.
     text = own_text(home, "pdf", "metadata:\n  opencode/autoinvoke: true\n"); no = ask(home, "set", "pdf", "ask", "--agent", "pi")
-    case("a refusal does not name an agent whose own key stands above the header", "Claude Code, Cursor and Grok Build go by" in no["said"] and "OpenCode" not in no["said"], no)
+    case("a refusal does not name an agent whose own key stands above the header", "Claude Code and Grok Build go by" in no["said"] and "OpenCode" not in no["said"], no)
     (home / ".agents/skills/pdf/SKILL.md").write_text(text)
     # What `off` or `ask` for every agent wrote over stands in the header, above the key. When this fails: `facts.hand_before` and `facts.hand_edits`, or the place `Before` of the package `keys`.
-    file = home / ".agents/skills/pdf/SKILL.md"; text = file.read_text(); lost = []; mark = "# Before Skill Studio, user-invocable was "; asks = "disable-model-invocation: true\n"
+    # Off is written there for the desktop app of Grok Build.
+    (home / APP).mkdir(); file = home / ".agents/skills/pdf/SKILL.md"; text = file.read_text(); lost = []; mark = "# Before Skill Studio, user-invocable was "; asks = "disable-model-invocation: true\n"
     def edition(more): return text.replace("\n---\n", "\n" + more + "---\n", 1)
     own = {"": mark + "not set\nuser-invocable: false\n", "user-invocable: false\n": "user-invocable: false\n", "# Mine.\nuser-invocable: true # by hand\n": "# Mine.\n" + mark + "true\nuser-invocable: false # by hand\n"}
     for author, off in own.items():
@@ -488,7 +490,7 @@ def one_agent_and_many_skills():
     seed = random.randrange(10**6); pick = random.Random(seed); lost = []
     hand, asks = "user-invocable: false\n", "disable-model-invocation: true\n"
     every = [(folder, author, newer, first, agent, to) for folder in (".agents/skills", ".config/opencode/skills", ".pi/agent/skills", ".claude/skills") for author in ("", asks, hand, asks + hand) for newer in (author, asks)
-             for first in (None, "auto", "ask", "off") for agent in ("claude", "codex", "opencode", "pi", "cursor", "grok") for to in ("auto", "ask", "off")]
+             for first in (None, "auto", "ask", "off") for agent in ("claude", "codex", "opencode", "pi", "grok") for to in ("auto", "ask", "off")]
     def again(folder, author, newer, first, agent, to):
         home = new_home(()); (home / ".claude/skills").unlink(); skill_at(home, folder + "/pdf", "pdf", author)
         if first: ask(home, "set", "pdf", first)
@@ -503,7 +505,7 @@ def one_agent_and_many_skills():
     # A repo's own copy, and a pattern a person wrote. When these fail: `with_can`, or `plan.stays_by`.
     home = new_home(); repo = home / "work"; (repo / ".git").mkdir(parents=True); skill_at(repo, ".agents/skills/pdf", "pdf")
     rows = {s["repo"] is None: s for s in json.loads(program(repo, home, "show", "pdf").stdout)["data"]["skills"]}
-    case("beside a repo's own copy, the global one of that name has no choice there, and says where to run it", [e["can"] for e in [rows[True]["all"]] + rows[True]["each"]] == [[]] * 7 and "home folder" in rows[True]["all"]["why"] and rows[False]["all"]["can"] == ["auto", "ask"], rows)
+    case("beside a repo's own copy, the global one of that name has no choice there, and says where to run it", [e["can"] for e in [rows[True]["all"]] + rows[True]["each"]] == [[]] * 6 and "home folder" in rows[True]["all"]["why"] and rows[False]["all"]["can"] == ["auto", "ask"], rows)
     skill_at(home, ".agents/skills/sample-one", "sample-one"); (home / ".pi/agent/settings.json").write_text('{"skills":["!sample-*"]}\n')
     row = next(e for e in ask(home, "show", "sample-one")["data"]["skills"][0]["each"] if e["agent"] == "pi"); no = ask(home, "set", "sample-one", "auto", "--agent", "pi")
     case("a pattern that keeps a skill off leaves only off, and both answers name it", (row["can"], no["end"]) == (["off"], "Failed") and "sample-*" in row["why"] and "sample-*" in no["said"], [row, no])
@@ -690,7 +692,7 @@ def one_repo_alone():
          and put["end"] == "Done" and states(home, "a", "pdf")["claude"] == "ask" and ask(home, "apply")["undo"] is None, [no, held, put])
     home = two_repos(); done = at(home, "a/deep", "set", "pdf", "off", "--here"); here, there = states(home, "a", "pdf"), states(home, "b", "pdf")
     case("off for one repo is off there for the agents that can, names the others, and leaves every other folder alone", done["end"] == "Partial" and {a for a, s in here.items() if s == "off"} == {"claude", "opencode"} and set(there.values()) == {"auto"}
-         and {l["agent"] for l in done["data"]["left"]} == {"codex", "pi", "cursor", "grok"} and "a/opencode.json" in done["said"], [done["said"], here, there])
+         and {l["agent"] for l in done["data"]["left"]} == {"codex", "pi", "grok"} and "a/opencode.json" in done["said"], [done["said"], here, there])
     # The person, or a checkout of another branch, takes the lines out. Another repo that is gone stops nothing.
     at(home, "b", "set", "pdf", "off", "--here"); shutil.rmtree(home / "b"); (home / "a/opencode.json").unlink(); (home / "a/.claude/settings.local.json").unlink(); back = at(home, ".", "apply"); again = at(home, "a", "apply")
     case("apply puts a choice for one repo back from another folder, says which repo is gone, and then has nothing to do", back["end"] == again["end"] == "Done" and "~/b" in back["said"] and states(home, "a", "pdf") == here and again["undo"] is None, [back, again])
@@ -943,8 +945,8 @@ def any_order_of_undo():
             # A choice for one agent that is the one for all of them anyway is not kept as its own.
             if who: alone.pop(who[1], None) if to == every and not hand else alone.update({who[1]: to})
             else: every, alone, hand = to, {a: x for a, x in alone.items() if (to, x) == ("ask", "off")}, False
-        states = {a: alone.get(a, "off" if hand and a == "pi" else every) for a in (*own, "cursor")}
-        return {a: "agent-only" if s == "auto" and "user-invocable" in author and a in ("claude", "grok", "cursor") else s for a, s in states.items()}
+        states = {a: alone.get(a, "off" if hand and a == "pi" else every) for a in own}
+        return {a: "agent-only" if s == "auto" and "user-invocable" in author and a in ("claude", "grok") else s for a, s in states.items()}
     def one(author, hand, sets, order):
         home = start(author, hand); made = []; again = ("Done", True, "Done")
         for words in sets: made.append((ask(home, "set", "pdf", *words.split())["undo"], words))
@@ -1146,48 +1148,48 @@ def which_agents_count():
     history_off()
     few = new_home(agents=TWO)
     rows = ask(few, "agents")["data"]; ids = lambda all: [g["id"] for g in all]
-    case("an agent that is not on this Mac is in no answer, and agents names it", ids(rows["agents"]) == ids(ask(few, "list")["data"]["agents"]) == ["claude", "codex"] and ids(rows["absent"]) == ["opencode", "pi", "cursor", "grok"] and "Cursor" not in run(few, "look").stdout + run(few, "show", "pdf").stdout, rows)
+    case("an agent that is not on this Mac is in no answer, and agents names it", ids(rows["agents"]) == ids(ask(few, "list")["data"]["agents"]) == ["claude", "codex"] and ids(rows["absent"]) == ["opencode", "pi", "grok"] and "Grok Build" not in run(few, "look").stdout + run(few, "show", "pdf").stdout, rows)
 
     # When these fail: `list_agents`, or `read_words`.
     half = new_home(agents=(".claude", ".codex", ".cursor")); said = run(half, "agents").stdout
-    case("with half of the agents found, agents counts those and names the others", said.startswith("3 agents on this Mac.") and "Not found on this Mac: OpenCode, pi and Grok Build" in said, said)
-    no = ask(half, "agents", "show", "cursor", "--history"); case("agents show takes no --history, and names the command without it", no["end"] == "WrongUse" and no["next"][0]["args"] == ["agents", "show", "cursor"], no)
+    case("with half of the agents found, agents counts those and names the others", said.startswith("3 agents on this Mac.") and "Not found on this Mac: OpenCode and pi" in said, said)
+    no = ask(half, "agents", "show", "grok", "--history"); case("agents show takes no --history, and names the command without it", no["end"] == "WrongUse" and no["next"][0]["args"] == ["agents", "show", "grok"], no)
 
     # Before the window had one history switch, a person could have excluded some agents by name.
     choices = half / ".agents/wants.toml"
-    old = '[options]\nhidden_agents = ["cursor"]\nagents_without_history = ["cursor"]\n'
+    old = '[options]\nhidden_agents = ["grok"]\nagents_without_history = ["grok"]\n'
     choices.write_text(old)
     window = {"SKILL_STUDIO_HISTORY": "ask"}
     first = ask(half, "agents", "settings", more=window)["data"]
     before = ask(half, "list", more=window)["data"]["history"]
-    saved = ask(half, "agents", "settings", "on", "show=cursor", "hide=codex", more=window)
+    saved = ask(half, "agents", "settings", "on", "show=grok", "hide=codex", more=window)
     after = ask(half, "list", more=window)["data"]
     ask(half, "undo", saved["undo"], more=window)
     case("first run waits for permission, showing an agent keeps its history exclusion and one undo restores both choices",
-         first["history"] is None and before == [] and ids(after["agents"]) == ["claude", "cursor"] and after["history"] == ["claude"]
+         first["history"] is None and before == [] and ids(after["agents"]) == ["claude", "grok"] and after["history"] == ["claude"]
          and tomllib.loads(choices.read_text()) == tomllib.loads(old) and not ask(half, "list", more=window)["data"]["history"], [first, after["history"]])
 
-    # One session of Claude Code and one of Cursor that read pdf. A skill of the repo, so that every command has something to do.
-    home = new_home(("pdf", "notes")); repo = home / "r"; repo.mkdir(); git_in(repo, "init", "-q"); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
+    # One session of Claude Code and one of the desktop app of Grok Build that read pdf. A skill of the repo, so that every command has something to do.
+    home = new_home(("pdf", "notes"), (*AGENTS, APP)); repo = home / "r"; repo.mkdir(); git_in(repo, "init", "-q"); skill_at(repo, ".agents/skills/own", "own"); skill_at(home, "src/new", "new"); skill_at(home, ".agents/skills/odd", "odd").write_text("---\nname: odd\ndescription: Use when: odd\n---\nHi.\n")
     read = {"type": "tool_use", "name": "Read", "input": {"file_path": str(home / ".agents/skills/pdf/SKILL.md"), "path": str(home / ".agents/skills/pdf/SKILL.md")}}
     def session(agent, name):
-        """A session of Claude Code or Cursor that read the skill pdf."""
-        at = home / {"claude": f".claude/projects/-r/{name}.jsonl", "cursor": f".cursor/projects/r/agent-transcripts/{name}/{name}.jsonl"}[agent]; at.parent.mkdir(parents=True, exist_ok=True)
+        """A session of Claude Code or of the desktop app of Grok Build that read the skill pdf."""
+        at = home / {"claude": f".claude/projects/-r/{name}.jsonl", "grok": f".cursor/projects/r/agent-transcripts/{name}/{name}.jsonl"}[agent]; at.parent.mkdir(parents=True, exist_ok=True)
         line = {"type": "assistant", "cwd": str(repo), "sessionId": name, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "message": {"content": [read]}} if agent == "claude" else {"role": "assistant", "message": {"content": [read]}}
         at.write_text(json.dumps(line, separators=(",", ":")) + "\n")
-    session("claude", "c1"); session("cursor", "u1")
+    session("claude", "c1"); session("grok", "u1")
     def used(*of): return {s["name"]: s["used"] and (s["used"]["sessions"], s["used"]["agents"]) for s in ask(home, "uses", *of)["data"]["skills"]}["pdf"]
     def listed(): x = next(s for s in ask(home, "list")["data"]["skills"] if s["name"] == "pdf")["record"]["used"]; return x and (x["sessions"], x["agents"])
-    both = used(); wants = home / ".agents/wants.toml"; ask(home, "set", "pdf", "off", "--agent", "pi"); was = files(home); plan = ask(home, "agents", "hide", "cursor", "--preview"); same = files(home) == was; hid = ask(home, "agents", "hide", "cursor"); alone = listed()
+    both = used(); wants = home / ".agents/wants.toml"; ask(home, "set", "pdf", "off", "--agent", "pi"); was = files(home); plan = ask(home, "agents", "hide", "grok", "--preview"); same = files(home) == was; hid = ask(home, "agents", "hide", "grok"); alone = listed()
     named = []
     for args in (["look"], ["list"], ["list", "--all-repos"], ["list", "--problems"], ["list", "--not-used"], ["show", "pdf"], ["show", "pdf", "--diff"], ["show", "odd"], ["sources"], ["uses"], ["uses", "pdf"], ["repo"], ["repo", "add", str(repo)], ["set", "pdf", "off", "--preview"], ["set", "pdf", "off"], ["undo"], ["redo"], ["set", "pdf", "ask"], ["apply"], ["fix", "odd", "--preview"], ["fix", "odd"], ["add", "src/new"], ["remove", "new", "--preview"], ["remove", "new"], ["undo"], ["set", "own", "ask", "--repo", str(repo)], ["set", "pdf", "off", "--here", "--repo", str(repo)]):
         for more in ([], ["--json"]):
             if not more and args[0] in ("set", "undo", "redo", "apply", "fix", "add", "remove", "repo") and "--preview" not in args and len(args) + (args[0] in ("undo", "redo", "apply")) > 1: continue
-            ran = run(home, *args, *more); said = re.sub(r"This also touches Cursor, which is hidden: it uses the same files\.", "", ran.stdout + ran.stderr)
-            if re.search(r"(?<!/\.)[Cc]ursor", said) or ran.returncode not in (0, 4): named.append([args, more, ran.returncode, said[:300]])
-    case("with Cursor hidden no answer names it, in text or JSON, but for the one sentence about files it shares and the folder of it that Grok Build reads", not named, [len(named), *named])
-    case("with Cursor hidden no count holds its uses, neither the last one nor the next", (both, alone, listed()) == ((2, ["claude", "cursor"]), (1, ["claude"]), (1, ["claude"])), [both, alone, listed()])
-    case("agents has the hidden one apart, a preview of hide writes nothing, and the choice is taken back and made again as any other", same and plan["end"] == "Done" and ids(ask(home, "agents")["data"]["hidden"]) == ["cursor"] and hid["undo"] and "cursor" in ids(ask(home, "undo", hid["undo"])["data"]["agents"]) and "cursor" not in ids(ask(home, "redo")["data"]["agents"]), [plan, hid])
+            ran = run(home, *args, *more); said = re.sub(r"This also touches Grok Build, which is hidden: it uses the same files\.", "", ran.stdout + ran.stderr)
+            if re.search(r"(?<!/\.)[Gg]rok", said) or ran.returncode not in (0, 4): named.append([args, more, ran.returncode, said[:300]])
+    case("with Grok Build hidden no answer names it, in text or JSON, but for the one sentence about files it shares", not named, [len(named), *named])
+    case("with Grok Build hidden no count holds its uses, neither the last one nor the next", (both, alone, listed()) == ((2, ["claude", "grok"]), (1, ["claude"]), (1, ["claude"])), [both, alone, listed()])
+    case("agents has the hidden one apart, a preview of hide writes nothing, and the choice is taken back and made again as any other", same and plan["end"] == "Done" and ids(ask(home, "agents")["data"]["hidden"]) == ["grok"] and hid["undo"] and "grok" in ids(ask(home, "undo", hid["undo"])["data"]["agents"]) and "grok" not in ids(ask(home, "redo")["data"]["agents"]), [plan, hid])
 
     # What was written for an agent before it was hidden. When these fail: `Run.all`, `also_hidden`, or the links in `removal`.
     home = new_home(("pdf", "tax")); wants = home / ".agents/wants.toml"; settings = home / ".grok/config.toml"; (home / ".grok/skills").mkdir(); (home / ".grok/skills/tax").symlink_to("../../.agents/skills/tax")
@@ -1198,15 +1200,15 @@ def which_agents_count():
     would, gone = [ask(home, "remove", "tax", *more) for more in (["--preview"], [])]; link = home / ".grok/skills/tax"; dead = link.is_symlink(); ask(home, "undo")
     case("remove leaves no dead link in a hidden agent's folder, and undo brings the link back", gone["end"] == "Done" and all("Grok Build, which is hidden" in a["said"] for a in (would, gone)) and not dead and (link / "SKILL.md").is_file(), [would, gone])
     case("a command for a hidden agent alone is refused, with the one that shows it again", all(a["end"] == "Failed" and a["next"][0]["args"] == ["agents", "show", "grok"] for a in no), no)
-    last = ask(home, "agents", "hide", "claude", "codex", "opencode", "pi", "cursor"); case("the last agent that counts cannot be hidden", last["end"] == "Failed" and "Claude Code" in last["said"], last)
+    last = ask(home, "agents", "hide", "claude", "codex", "opencode", "pi"); case("the last agent that counts cannot be hidden", last["end"] == "Failed" and "Claude Code" in last["said"], last)
 
     # When these fail: `uses.refresh`, `uses.only`, or `scan.add_lists`.
-    home = new_home(("pdf",)); repo = home / "r"; repo.mkdir(); read["input"] = dict.fromkeys(("file_path", "path"), str(home / ".agents/skills/pdf/SKILL.md")); session("claude", "c1"); session("cursor", "u1"); before = used(); ask(home, "agents", "hide", "cursor", "--history"); told = [listed(), used(), used("--agent", "cursor")]
-    session("cursor", "u2"); told.append(used()); ask(home, "agents", "show", "cursor"); told.append(listed()); after = used()
-    case("uses of an agent whose history is not read are not known, never 0, and all of them are back once it is shown", before == (2, ["claude", "cursor"]) and told[0][1:] == told[1][1:] == (["claude"],) and told[2] is None and after == (3, ["claude", "cursor"]), [before, told, after])
+    home = new_home(("pdf",)); repo = home / "r"; repo.mkdir(); read["input"] = dict.fromkeys(("file_path", "path"), str(home / ".agents/skills/pdf/SKILL.md")); session("claude", "c1"); session("grok", "u1"); before = used(); ask(home, "agents", "hide", "grok", "--history"); told = [listed(), used(), used("--agent", "grok")]
+    session("grok", "u2"); told.append(used()); ask(home, "agents", "show", "grok"); told.append(listed()); after = used()
+    case("uses of an agent whose history is not read are not known, never 0, and all of them are back once it is shown", before == (2, ["claude", "grok"]) and told[0][1:] == told[1][1:] == (["claude"],) and told[2] is None and after == (3, ["claude", "grok"]), [before, told, after])
     wants = home / ".agents/wants.toml"; wants.write_text('form = 2\n[options]\nhidden_agents = ["pi"]\n'); db = home / ".local/share/opencode/opencode.db"; db.parent.mkdir(parents=True); db.write_text(""); (home / "own").mkdir(); (home / "own/sqlite3").write_text('#!/bin/sh\ntouch "$HOME/own/asked"\necho "[]"\n'); (home / "own/sqlite3").chmod(0o755)
     seen = [ask(home, *args, path=f"{home}/own:/usr/bin:/bin") for args in (["list"], ["look"], ["show", "pdf"], ["uses"], ["agents"])]
-    case("while the choices file does not tell, every agent counts, no history is read, and each answer says why", all(a["end"] == "Done" and len(a["data"]["agents"]) == 6 and str(wants) in [u["path"] for u in a["data"]["unread"]] for a in seen) and not (home / "own/asked").exists(), [[a["end"], a["said"][:200], a["data"] and a["data"].get("unread")] for a in seen])
+    case("while the choices file does not tell, every agent counts, no history is read, and each answer says why", all(a["end"] == "Done" and len(a["data"]["agents"]) == 5 and str(wants) in [u["path"] for u in a["data"]["unread"]] for a in seen) and not (home / "own/asked").exists(), [[a["end"], a["said"][:200], a["data"] and a["data"].get("unread")] for a in seen])
 
 
 def skills_no_agent_loads():
@@ -1239,17 +1241,17 @@ def hiding_an_agent_later():
     for file, text in ((at / ".claude-plugin/plugin.json", '{"name":"tools","version":"1"}'), (home / ".claude/settings.json", '{"enabledPlugins":{"tools@shop":true}}'), (home / ".claude/plugins/installed_plugins.json", json.dumps({"version": 2, "plugins": {"tools@shop": [{"scope": "user", "installPath": str(at), "version": "1"}]}}))): file.parent.mkdir(parents=True, exist_ok=True); file.write_text(text)
     off = ask(home, "set", "tools@shop", "off")["undo"]; ask(home, "agents", "hide", "claude"); back = [ask(home, *args) for args in (["undo", off], ["redo"])]
     case("so is one of a plugin, and both say that they touch the hidden agent", all(a["end"] == "Done" and "Claude Code, which is hidden" in a["said"] for a in back), back)
-    ask(home, "undo", fixed); ask(home, "agents", "show", "pi", "claude"); (home / ".cursor/skills").mkdir(); ask(home, "agents", "hide", "cursor"); plan = ask(home, "fix", "odd", "--preview"); (home / ".cursor/skills").chmod(0); both = [ask(home, "fix", "odd", *more) for more in (["--preview"], [])]; (home / ".cursor/skills").chmod(0o755)
-    case("the preview of fix names a hidden agent it touches, and refuses what fix refuses", "Cursor, which is hidden" in plan["said"] and [a["end"] for a in both] == ["Failed", "Failed"], [plan, both])
+    ask(home, "undo", fixed); ask(home, "agents", "show", "pi", "claude"); (home / ".grok/skills").mkdir(exist_ok=True); ask(home, "agents", "hide", "grok"); plan = ask(home, "fix", "odd", "--preview"); (home / ".grok/skills").chmod(0); both = [ask(home, "fix", "odd", *more) for more in (["--preview"], [])]; (home / ".grok/skills").chmod(0o755)
+    case("the preview of fix names a hidden agent it touches, and refuses what fix refuses", "Grok Build, which is hidden" in plan["said"] and [a["end"] for a in both] == ["Failed", "Failed"], [plan, both])
 
-    home = new_home(("pdf",), (".claude", ".cursor")); ask(home, "agents", "hide", "cursor"); (home / ".claude").rename(home / "away"); rows = ask(home, "agents")["data"]; ids = lambda all: [g["id"] for g in all]
-    case("a hidden agent stays hidden when no other is found any more", ids(rows["hidden"]) == ["cursor"] and "cursor" not in ids(rows["agents"]) and "Cursor" not in run(home, "uses", "pdf").stdout, rows)
+    home = new_home(("pdf",), (".claude", ".cursor")); ask(home, "agents", "hide", "grok"); (home / ".claude").rename(home / "away"); rows = ask(home, "agents")["data"]; ids = lambda all: [g["id"] for g in all]
+    case("a hidden agent stays hidden when no other is found any more", ids(rows["hidden"]) == ["grok"] and "grok" not in ids(rows["agents"]) and "Grok Build" not in run(home, "uses", "pdf").stdout, rows)
 
     home = new_home(("pdf", "tax"), (".claude", ".cursor")); at = lambda name: str(home / f".agents/skills/{name}/SKILL.md"); say = lambda name, **more: json.dumps({**more, "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": at(name), "path": at(name)}}]}}, separators=(",", ":")) + "\n"
     for name, line in ((".claude/projects/-r/c1.jsonl", say("tax", type="assistant", cwd=str(home), sessionId="c1", timestamp=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()))), (".cursor/projects/r/agent-transcripts/u1/u1.jsonl", say("pdf", role="assistant"))): (home / name).parent.mkdir(parents=True); (home / name).write_text(line)
-    ask(home, "agents", "hide", "cursor", "--history"); ask(home, "uses"); rows, told = ask(home, "agents")["data"]["agents"], ask(home, "uses")["data"]["agents"]; ask(home, "agents", "show", "cursor")
+    ask(home, "agents", "hide", "grok", "--history"); ask(home, "uses"); rows, told = ask(home, "agents")["data"]["agents"], ask(home, "uses")["data"]["agents"]; ask(home, "agents", "show", "grok")
     unused = [s["name"] for s in ask(home, "list", "--not-used")["data"]["skills"]]; known = {g["id"]: g["why"] for g in ask(home, "agents")["data"]["agents"]}; found = ask(home, "uses", "pdf")["data"]["skills"][0]["used"]
-    case("the uses of an agent that no count has read are not known, so no skill is called not used, and the next count finds them", "pdf" not in unused and known["cursor"] and found["agents"] == ["cursor"], [unused, known, found])
+    case("the uses of an agent that no count has read are not known, so no skill is called not used, and the next count finds them", "pdf" not in unused and known["grok"] and found["agents"] == ["grok"], [unused, known, found])
     case("agents gives the same reason as uses why nothing is known of an agent", [g["why"] for g in rows] == [g["why"] for g in told], [rows, told])
 
 
@@ -1607,11 +1609,11 @@ def add_and_new():
     home = new_home(()); subprocess.run(["rm", "-rf", str(home / ".claude")], check=True); source = home / "src/pdf"; source.mkdir(parents=True); (source / "SKILL.md").write_text("---\nname: pdf\ndescription: About pdf.\n---\n")
     ask(home, "add", "src/pdf"); ask(home, "undo"); (home / ".claude/skills").mkdir(parents=True); (home / ".claude/skills/pdf").write_text("mine"); told = [ask(home, *args) for args in (("redo", "--preview"), ("redo",), ("undo",), ("add", "src/pdf"))]
     case("redo and its preview name the agent whose link has something else in its place, and add is refused", [(a["end"], [l["agent"] for l in a["data"]["left"]] if a["data"] else []) for a in told[:2]] == [("Partial", ["claude"])] * 2 and all("something else is at ~/.claude/skills/pdf" in a["said"] for a in told[:2]) and [a["end"] for a in told[2:]] == ["Done", "Failed"] and (home / ".claude/skills/pdf").read_text() == "mine", told)
-    # A Mac with Cursor and Claude Code. Of the two only Cursor looks for a skill inside another. When this fails: `here` in the package `scan`.
+    # A Mac with Grok Build and Claude Code. Of the two only Grok Build looks for a skill inside another. When this fails: `here` in the package `scan`.
     home = new_home(("notes",), (".claude", ".cursor")); source = home / "src/pdf"
     for folder, name in ((source, "pdf"), (source / "examples/one", "notes")): folder.mkdir(parents=True); (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: About {name}.\n---\n")
     was = all_of(home); no = ask(home, "add", "src/pdf"); same = all_of(home) == was; (home / ".cursor").rmdir(); done = ask(home, "add", "src/pdf")
-    case("a skill inside the added one whose name is taken is refused on a Mac with Cursor, and fine with Claude Code alone", no["end"] == "Failed" and "called notes" in no["said"] and same and done["end"] == "Done", [no, done])
+    case("a skill inside the added one whose name is taken is refused on a Mac with Grok Build, and fine with Claude Code alone", no["end"] == "Failed" and "called notes" in no["said"] and same and done["end"] == "Done", [no, done])
     # Claude Code's folder is a link to the shared one, which is not there yet. When this fails: `change.owns`.
     for to in ("../.agents/skills", "{home}/.agents/skills"):
         home = new_home(()); link = home / ".claude/skills"; link.unlink(missing_ok=True); link.symlink_to(to.format(home=home)); subprocess.run(["rm", "-rf", str(home / ".agents")], check=True)
@@ -1877,7 +1879,7 @@ def copies_repos_and_plugins():
     case("a path to a skill needs no ./, and one above the repo is told where to change it", spelled == [str(real / "lint")] * 2 and all(a["end"] == "Failed" and "skill of ~/up" in a["said"] for a in far), [spelled, far])
 
     # When this fails: `left` in `set`, or `about` in `show`.
-    ask(home, "set", "pdf", "off", "--agent", "cursor"); (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to(copy.parent)
+    (home / ".codex/skills").mkdir(); (home / ".codex/skills/pdf").symlink_to(copy.parent)
     ask(home, "set", "pdf", "off", "--agent", "codex"); part = ask(home, "set", "pdf", "ask")
     case("left has each copy that stays as it was", part["end"] == "Partial" and sorted((l["id"], l["agent"]) for l in part["data"]["left"]) == [(str(real / "pdf"), "codex"), (own, "codex")] and part["said"].count("stays off for Codex") == 1, part)
     ask(home, "set", "tools@shop", "off"); past = ask(home, "show", "tools:lint")["data"]["changes"]
@@ -1912,6 +1914,7 @@ def what_to_watch():
     for n, folder in enumerate((".claude", ".codex", ".opencode", ".agents", ".cursor", ".grok")): write(f"r/{folder}/skills/theirs{n}/SKILL.md", skill(f"theirs{n}"))
     write("r/a/.pi/skills/theirs6/SKILL.md", skill("theirs6")); write(".pi/agent/trust.json", json.dumps({str(repo): True})); write(".grok/trusted_folders.toml", f'[folders."{repo}"]\ntrusted = true\ndecided_at = 1\n')
     for agent, own in (("claude", 0), ("codex", 1), ("opencode", 2), ("pi", None), ("grok", 5)):
+        if agent == "grok": (home / ".cursor").rename(home / "no-app")
         after(f"set for {agent}", lambda: ask(home, "set", "pdf", "off", "--agent", agent))
         if own is not None: after(f"set for {agent} in a repo", lambda: program(repo / "a", home, "set", f"theirs{own}", "off", "--here", "--agent", agent))
     # pi goes by the settings of the folder it is started in alone.
@@ -2075,7 +2078,7 @@ def the_limit_of_a_list():
     (home / ".agents/skills/zl3/SKILL.md").write_text("---\nname: zl3\ndescription: Short.\n---\nBody\n"); own.write_text('{"skillListingBudgetFraction": 0.001}'); listed(names[5:]); d = there("limit", "claude")["data"]; g = d["list"]
     case("the parts of a list add up, and the skills that take the most of it are named with their size", (g["skills"], g["whole"] + g["cut"] + g["capped"] + g["by_name"], g["by_name"], len(d["longest"])) == (10, 10, 5, 5) and "zl3" not in [x["name"] for x in d["longest"]] and all(x["id"] == str(home / ".agents/skills" / x["name"]) and x["size"] > 1000 for x in d["longest"]) and d["room"] == "0.001 of the model's context, set by ~/.claude/settings.json", d)
     # When this fails: `no_limit`, or `limit` takes an agent for one with a limit.
-    others = {k: there("limit", k, "all") for k in ("pi", "opencode", "cursor", "grok")}; case("an agent without a known limit is refused with the reason", all(a["end"] == "Failed" and ("has no limit" in a["said"]) == (k in ("pi", "opencode")) for k, a in others.items()), others)
+    others = {k: there("limit", k, "all") for k in ("pi", "opencode", "grok")}; case("an agent without a known limit is refused with the reason", all(a["end"] == "Failed" and ("has no limit" in a["said"]) == (k in ("pi", "opencode")) for k, a in others.items()), others)
 
 
 def uses_of_a_closed_history():
@@ -2194,7 +2197,7 @@ def one_plugin_of_two_agents():
         turned = ask(home, "set", "tools@shop", "off"); case("nor does one whose own file cannot be read, so that its skills are not known", (turned["end"], turned["data"]) == ("Done", None), turned)
 
     # When this fails: `offer`, or `set_plugin` where the agent is not one that has the plugin.
-    other = ask(home, "set", "tools@shop", "off", "--agent", "cursor"); (home / ".claude/plugins/installed_plugins.json").unlink(); other = [other, ask(home, "set", "tools@shop", "off", "--agent", "claude")]
+    other = ask(home, "set", "tools@shop", "off", "--agent", "grok"); (home / ".claude/plugins/installed_plugins.json").unlink(); other = [other, ask(home, "set", "tools@shop", "off", "--agent", "claude")]
     case("a plugin asked of an agent that does not have it is refused, with no command for the agent that does", all(a["end"] == "Failed" and a["next"] == [] and "codex plugin" not in a["said"] and "no other agent" not in a["said"] and "is a plugin of" in a["said"] for a in other), other)
 
 
@@ -2352,7 +2355,7 @@ with tempfile.TemporaryDirectory() as BASE:
 
     # When these fail: `answer.print`, or the reading of the words. As text, what is no success goes to stderr alone.
     before = files(home)
-    for args, number in ((["set", "pdf", "off", "--frob"], 2), (["pdff"], 2), (["set", "pdf", "of"], 2), (["set", "no-such-skill", "off"], 1), (["set", "pdf", "off", "--agent", "cursor"], 1), (["show", "no-such-skill"], 1), (["undo", "20200101T000000-000"], 1), (["redo"], 1)):
+    for args, number in ((["set", "pdf", "off", "--frob"], 2), (["pdff"], 2), (["set", "pdf", "of"], 2), (["set", "no-such-skill", "off"], 1), (["set", "pdf", "auto", "--agent", "claude"], 1), (["show", "no-such-skill"], 1), (["undo", "20200101T000000-000"], 1), (["redo"], 1)):
         asked, text = run(home, *args, "--json"), run(home, *args)
         case(f"{' '.join(args)} exits with {number}, and only the answer is on stdout", asked.returncode == text.returncode == number and not broken(args[0], asked) and not text.stdout and bool(text.stderr), [asked, text])
     case("a refused command changes no file", files(home) == before)

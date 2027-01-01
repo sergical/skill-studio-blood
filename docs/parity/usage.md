@@ -8,7 +8,7 @@ Sizes: S is under 150 lines, M is up to 500, L is more.
 
 ## The answer
 
-- Counting is the strongest part of the Blood version: all six agents are read, and the counts outlive the logs.
+- Counting is the strongest part of the Blood version: all five agents are read, and the counts outlive the logs.
 - Tried on a small temporary home, it **missed six kinds of real use and counted one that was not a use**. See
   [Wrong today](#wrong-today). Fix these before any screen is built on the numbers.
 - **One thing cannot wait: a recorded use has no project folder.** Claude Code deletes a log after 30 days, so each
@@ -62,7 +62,7 @@ It says nothing of a skill that the person chose something for with `set`. So `s
 - **It may be here for less than 30 days.** Two things prove that it was here: `uses` writes down when a count first found each skill's folder, or nothing came into or went from that folder, and no link to it was made, since the period began. The second goes by the time macOS calls the change time, which no program can set
   back. The time a folder was made is no proof: unpacking an archive, `cp -p` and `touch` give a new folder an old one. Of the installers' records only that of `npx skills` has days, so none is asked. What `add` or `new` put there within the 30 days, by the history of changes, is perhaps new whatever those say: `remove` and `add` can put another skill at the same path.
 - **It is a skill of the current repo**, where others decide too: its `repo` in the JSON is not null. A skill in the home's folders is the person's own, also when those are kept in git.
-- **An agent did not give its model the whole description** in its newest list, of whatever folder, or no list of it was found. Cursor and Grok Build write none, so of those it is not known.
+- **An agent did not give its model the whole description** in its newest list, of whatever folder, or no list of it was found. Grok Build writes none, so of it that is not known.
 - **Another skill names it**, by the rules of step 11. The skills of every repo that `repo` lists are asked too, because the advised `set` is for every folder. Then the reason names the repo.
 - **The person chose how it stands in one repo**, with `set --here`, whichever repo that is.
 - **`set` would refuse it.**
@@ -91,7 +91,7 @@ Accepted, because it is rare:
 | What | Decision | Blood today | Size |
 |---|---|---|---|
 | Browse recent sessions per agent: project, time, skills used, first message (`sessions`; app: Agents, What it used) | Merge: `uses pdf` names the last sessions that used it, and the app gets a list per agent. No separate command | Done in the terminal, without the first message of a session. The app can take its list from `uses --json` | M |
-| Read the exact skill list one old session got | Merge into `look`, which shows the newest list for this folder. Drop reading older ones | Done for Claude Code, Codex, pi and OpenCode. Cursor and Grok Build write no list | - |
+| Read the exact skill list one old session got | Merge into `look`, which shows the newest list for this folder. Drop reading older ones | Done for Claude Code, Codex, pi and OpenCode. Grok Build writes no list | - |
 | Calendar of 30 days, a day by hour, by skill, by agent, by project (app: Activity) | Keep, in the app. The data comes from `uses --json` | Yes, in the window (step 30a) | Done |
 | Uses on the skill page and in the skill table, with a sort (app) | Keep. Same JSON | Partly: `show` prints them | S |
 
@@ -117,7 +117,7 @@ Accepted, because it is rare:
 
 **Should the first Blood version have an MCP server?**
 
-- The person's outcome is "my agent can tidy my skills". All six agents can run a command, so a shipped skill and
+- The person's outcome is "my agent can tidy my skills". All five agents can run a command, so a shipped skill and
   `--json` give the same outcome with no server.
 - No agent on this Mac is connected to the server. I looked in the settings of five agents on 28 December; Grok Build
   has no settings file here.
@@ -156,7 +156,7 @@ Rare cases that are left as they are, known since 29 December 2026:
 
 - **A command of Claude Code whose result line is later cut from its log.** `/name` is taken back when a later line says that it ran as a command of Claude Code. If the log is
   counted for the first time after that line was cut, `/name` counts as a typed skill of the same name.
-- **Cursor reads a skill by a relative path in a project that is gone, and no record of Cursor names its folder.** The read is not counted, because the path has nothing to start from.
+- **The desktop app of Grok Build reads a skill by a relative path in a project that is gone, and no record of the app names its folder.** The read is not counted, because the path has nothing to start from.
 - **A read in a very long command that also holds a script, or in a script of Codex that builds its commands from parts.** 2 of 5,619 reads and calls in 32 days of logs. Both sessions read the
   same skill again on the same day, so no number was wrong.
 - **A fork of a Codex session whose log was gone before it was ever counted.** Only the copies in the fork are left, and two forks can hold different parts. One use can be missing or have the time of the fork.
@@ -218,7 +218,7 @@ Paths are in the Rust repo. `core` is `crates/skill-studio-core/src`, `host` is 
 
 18. An agent that has no folder is normal, not a gap. A folder that cannot be listed is a gap, and must not erase what was known. `host/skill_uses.rs:508`, `:1744`
 19. A log can be rewritten at the same size. Look at its time too. `host/skill_uses.rs:1794`
-20. Cursor writes no time. Use the file's time, and move the old uses when the file grows. `host/skill_uses.rs:1703`
+20. The desktop app of Grok Build writes no time. Use the file's time, and move the old uses when the file grows. `host/skill_uses.rs:1703`
 21. If the program watches OpenCode, ignore `-shm`: its own reading touches that file and would start it again for ever. `host/skill_uses.rs:439`
 22. A very long line that holds no marker is not a gap. `host/tests/usage_history.rs:452`
 

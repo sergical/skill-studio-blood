@@ -29,15 +29,15 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 | **Edit `SKILL.md` inside the app** | merge into "open in my editor" | missing | S |
 | **Ask what an agent supports** (`capabilities`) | merge into the reason lines of `show`; the table of agents is the source | partly | S |
 | **List hooks, MCP servers and instruction files** (`extras`; terminal and MCP only, no screen of its own) | **ask**: not about skills. My pick: drop | missing | M |
-| **Old install folders of agents outside the six** | drop: six agents are supported | missing | S |
+| **Old install folders of agents outside the five** | drop: five agents are supported | missing | S |
 
 ### What the agent's model really got
 
 | What it does | Decision | Blood today | Size |
 |---|---|---|---|
-| **See each skill as described, cut, name only or left out** (`listing`, "What it sees") | keep, only from lists that agents wrote | how many of each stands on the page of an agent in the window. Done for Claude Code, Codex, pi, OpenCode; Cursor and Grok say "not known" | S |
+| **See each skill as described, cut, name only or left out** (`listing`, "What it sees") | keep, only from lists that agents wrote | how many of each stands on the page of an agent in the window. Done for Claude Code, Codex, pi and OpenCode; for Grok Build it says "not known" | S |
 | **See what fills the list** (largest skills and packs) | keep | done, and in the window on the page of an agent, with the five that take most | S |
-| **Try another limit and see who gains** | merge into one line: "this value shows all of them". No prediction per skill | done for Claude Code and Codex: `limit claude`, `limit codex`. pi and OpenCode have no limit, for Cursor and Grok Build it is not known | - |
+| **Try another limit and see who gains** | merge into one line: "this value shows all of them". No prediction per skill | done for Claude Code and Codex: `limit claude`, `limit codex`. pi and OpenCode have no limit, for Grok Build it is not known | - |
 | **Save or take back the limit** from the app | keep: one more key for the existing settings edit and undo. The only decision known to come from this product's output | done: `limit claude all`, a value or `default`, with undo. See [how each agent counts](../architecture.md#the-limit-of-an-agents-list) | - |
 | **Compare two agents** | merge into `list --agent A --not B` and the coverage grid | partly: "agents disagree" lines | S |
 | **Copy guidance or a prompt for an agent** | keep one: "Copy for an Agent" on what needs me | done, in the window | S |
@@ -91,7 +91,7 @@ savings are the 4,000 lines that predict agents' lists, all scan caches, and the
 - The day of the last session goes by the time of its log file.
 - An agent is found by its own folder in the home folder. One that was taken away and left that folder behind still counts until it is hidden.
 - With no agent on this Mac, `agents --json` has the same ones in `agents` and in `absent`: they count because none was found. The text says so in one line.
-- A skill that is called like an agent, such as `cursor`: undo of a choice for it that was made before `agents hide cursor` takes that for a later change of the skill, and asks to take it back first.
+- A skill that is called like an agent, such as `codex`: undo of a choice for it that was made before `agents hide codex` takes that for a later change of the skill, and asks to take it back first.
 - `can_fix` in `list` and `show` asks only the agents that count. With a hidden one whose folder cannot be read the offer is there, and `fix` and its preview refuse it and say why.
 - `redo` of an update that was made before pi was found here, with pi hidden since: it puts back a version that pi cannot load. `show` and `agents show pi` say so.
 - An agent hidden or installed while `add`, `new` or `update` reads its source: the version is judged by the agents that counted at the start. Asking again gives the right answer.
@@ -155,7 +155,7 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 - Codex switch rows: in order, last match wins, no `enabled` means on, a row with both or neither of path and name matches nothing; compare real paths, also when the file is gone. `core/ops.rs:2994`.
 - Codex ignores `disable-model-invocation`. Only `agents/openai.yaml` hides a skill from its model, so "only when I ask" for Claude Code alone leaves it automatic in Codex. `docs/agent-skill-conventions.md:481`.
 - Claude Code keeps old plugin versions on disk for about 14 days. `installed_plugins.json` says which is live; if it cannot decide, keep all. `core/ops.rs:2843`.
-- Cursor, OpenCode and Grok also read Claude Code's folder. Without this they look as if they lack skills they have. `docs/agent-skill-conventions.md:168`.
+- OpenCode and Grok Build also read Claude Code's folder. Without this they look as if they lack skills they have. `docs/agent-skill-conventions.md:168`.
 - pi reads `.pi/skills` inside sub-folders. The walk needs a limit on depth and count, and must never start at `/` or the home. `host/discovery.rs:159`, `:244`.
 
 **Headers**
@@ -219,8 +219,8 @@ Paths: *core* is `crates/skill-studio-core/src`, *host* is `crates/skill-studio-
 
 **Repos**
 - The home is never a repo, though agents record it as one. This once broke every default scan. `host/discovery.rs:752`.
-- Folder names in agents' logs lose information. Read the real path from inside the log; Grok encodes it or keeps it in `.cwd`. `host/discovery.rs:403`, `:700`.
-- Open history only if it is a regular file: a named pipe blocks forever. Skip Cursor workspaces that are remote or hold several folders. `host/discovery.rs:734`, `:541`.
+- Folder names in agents' logs lose information. Read the real path from inside the log; Grok Build encodes it or keeps it in `.cwd`. `host/discovery.rs:403`, `:700`.
+- Open history only if it is a regular file: a named pipe blocks forever. Skip workspaces of Grok Build's desktop app that are remote or hold several folders. `host/discovery.rs:734`, `:541`.
 - "Stop tracking" must be remembered, or the repo returns from history. Adding it again clears that. `core/tracked_projects.rs:204`.
 
 **Screens**

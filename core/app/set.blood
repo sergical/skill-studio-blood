@@ -135,13 +135,13 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     let whom = if i is .Some(j) { "for ${who[j].name}" } else { "for every agent" }
     let place = if own.len() == 1 && !many { " in this folder's copy, ${answer.short(r.home, own[0].files[0])}" } else { "" }
     let asked = "set ${std.text.join(names, " ")} ${wants.word_of(to)}${if i is .Some(j) { " --agent ${who[j].key}" } else { "" }}"
-    // pi's own list is not about what a repo has, and Cursor goes by the header of the one copy.
+    // pi's own list is not about what a repo has, and the desktop app of Grok Build goes by the header of the one copy.
     let theirs: Vec<str> = []
     if by.any({ j => !who[j].repo_settings.is_empty() }) { theirs.push("settings") }
-    if by.any({ j => who[j].id is .Pi | .Cursor }) { theirs.push("copy") }
+    if by.any({ j => who[j].id is .Pi || who[j].has_app() }) { theirs.push("copy") }
     let but = if theirs.is_empty() { "" } else { " unless a repo's own ${std.text.join(theirs, " or ")} still ${if theirs.len() == 1 && theirs[0] == "copy" { "has" } else { "have" }} it," }
-    let named = if by.any({ j => who[j].key != "cursor" }) { " That is your own setting and goes by name: ${if many { "each skill of these names" } else { "a skill called ${called}" }} is off in every folder,${but} and stays off when it is installed again." } else { "" }
-    let header = if i is .None && who.any({ g => g.id is .Cursor }) { " For Cursor it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
+    let named = if by.any({ j => who[j].alone.contains(.Off) || !who[j].switch_file.is_empty() }) { " That is your own setting and goes by name: ${if many { "each skill of these names" } else { "a skill called ${called}" }} is off in every folder,${but} and stays off when it is installed again." } else { "" }
+    let header = if i is .None && who.any({ g => g.has_app() }) { " For the desktop app of Grok Build it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
     let (edits, shown, shared) = match set_edits(r, a, files, typed, to, key, false) { .Err(no) => return no, .Ok(x) => x }
     let was = before(r, a)
     let made = commit_edits(r, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, edits, shown, hopes)?

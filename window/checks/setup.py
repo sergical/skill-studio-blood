@@ -11,10 +11,10 @@ program = app / "Helpers/skill-studio"
 
 
 @contextlib.contextmanager
-def opened(home, cwd="/"):
+def opened(home, cwd="/", flags=()):
     env = dict(HOME=str(home), CFFIXED_USER_HOME=str(home), ZDOTDIR=str(home), SHELL="/bin/zsh",
                PATH="/usr/bin:/bin:/usr/sbin:/sbin", USER=os.environ["USER"], TMPDIR=os.environ["TMPDIR"])
-    window = subprocess.Popen([app / "MacOS/SkillStudio"], cwd=cwd, env=env)
+    window = subprocess.Popen([app / "MacOS/SkillStudio", *flags], cwd=cwd, env=env)
     try:
         def press(*args):
             return subprocess.run([ax, str(window.pid), *args], capture_output=True, text=True, timeout=8)
@@ -34,6 +34,7 @@ def opened(home, cwd="/"):
             assert result.returncode == 0 and "not pressed" not in result.stdout and "not chosen" not in result.stdout, (label, result.stdout, result.stderr)
             return result.stdout
 
+        use.pid = window.pid
         yield wait, use
     finally:
         window.terminate()

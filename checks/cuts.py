@@ -122,7 +122,7 @@ def kept(h):
     return len(list(root.glob("*/turn.*.kept"))) if root.is_dir() else 0
 
 
-AGENTS = ("Claude Code:", "Codex:", "OpenCode:", "pi:", "Cursor:", "Grok Build:")
+AGENTS = ("Claude Code:", "Codex:", "OpenCode:", "pi:", "Grok Build:")
 
 
 class State:

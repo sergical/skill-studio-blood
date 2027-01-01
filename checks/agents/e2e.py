@@ -7,7 +7,7 @@ Usage: e2e.py PROGRAM PI GROK FOLDER [AGENT or AGENT-CASE...]
            Take 1.0.122 or later: the one tagged `latest` there (0.1.220) does not know the setting
   FOLDER   a new folder for the throwaway homes, what the agents sent and what they said
 `claude`, `codex` and `opencode` are taken from PATH. No agent gets an account or reaches a model: recorder.py stands in for the
-model and saves each request, and what counts is what the agent wrote into it. Cursor needs an account, so it is not here.
+model and saves each request, and what counts is what the agent wrote into it. The desktop app of Grok Build needs an account, so it is not here.
 
 The skill is `ztest`, and `zkeep` is a second one that nobody touches. For each agent, six cases:
   plain    off for every agent; then the skill is installed again and must stay off
@@ -33,7 +33,7 @@ compared with what the agent offers, before a change, after it, and after `undo`
   comment  its newer list has a rule for this skill with a comment inside, and the person adds another comment after `set`: undo keeps both
   action   its newer list has a deny for this skill, and after it an allow for every action
   glob     pi's list has a pattern our program does not match: it says that the state is not known, and `set` is refused
-  cursor   the skill lies only in Cursor's folder, for Grok Build
+  app      the skill lies only in ~/.cursor/skills, the folder of the desktop app, which the terminal reads too. Off for Grok Build alone is refused where the app is, so it is off for every agent
   below    the same, with Grok Build started two folders below the top of a repo that has a skill of its own
   synced   the skill lies only where Claude Code keeps skills of its own, `~/.claude/skills/synced`; Claude Code does not offer it
   author   the skill's author wrote `user-invocable: false`, for the two that obey it here, and `set ask`
@@ -309,7 +309,7 @@ FORMS = {  # what OpenCode's two files hold
     "comment": {"opencode.jsonc": '{\n  "permissions": [\n    { "action": "skill", /* keep */ "resource": "ztest", "effect": "allow" }\n  ]\n}\n'},
     "action": {"opencode.json": {"permissions": [{"action": "skill", "resource": "ztest", "effect": "deny"}, {"action": "*", "resource": "*", "effect": "allow"}]}},
 }
-SETUPS = {"moved": list(VARIABLE), "xdg": ["opencode"], **{form: ["opencode"] for form in FORMS}, "glob": ["pi"], "config": ["pi"], "cursor": ["grok"], "below": ["grok"], "synced": ["claude", "opencode", "grok"], "author": ["claude", "grok"]}
+SETUPS = {"moved": list(VARIABLE), "xdg": ["opencode"], **{form: ["opencode"] for form in FORMS}, "glob": ["pi"], "config": ["pi"], "app": ["grok"], "below": ["grok"], "synced": ["claude", "opencode", "grok"], "author": ["claude", "grok"]}
 
 
 def set_up(name, kind):
@@ -319,7 +319,7 @@ def set_up(name, kind):
     if kind == "moved": MORE[h][VARIABLE[name]] = str(h / "moved")
     if kind == "xdg": MORE[h]["XDG_CONFIG_HOME"] = str(h / "conf")
     file = h / "conf/opencode/opencode.json" if kind == "xdg" else config(h, name)
-    own = {"moved": h / "moved/skills", "xdg": file.parent / "skills", "cursor": h / ".cursor/skills", "below": h / ".cursor/skills", "synced": h / ".claude/skills/synced"}.get(kind)
+    own = {"moved": h / "moved/skills", "xdg": file.parent / "skills", "app": h / ".cursor/skills", "below": h / ".cursor/skills", "synced": h / ".claude/skills/synced"}.get(kind)
     if own:
         shutil.rmtree(h / ".agents/skills/ztest"); (h / ".claude/skills/ztest").unlink()
         skill(own / "ztest", "ztest")
@@ -359,7 +359,7 @@ def set_up(name, kind):
     expect("before", first)
     was = all_of()
     if turn:
-        steps = [("after", ("set", "ztest", turn, *(() if turn == "ask" else ("--agent", name))), turn), ("back", ("undo",), first)]
+        steps = [("after", ("set", "ztest", turn, *(() if turn == "ask" or kind in ("app", "below") else ("--agent", name))), turn), ("back", ("undo",), first)]
         if tag in ("claude-moved", "codex-moved", "opencode-moved"): steps += [("asked", ("set", "ztest", "ask", "--agent", name), "ask"), ("back again", ("undo",), first)]
         for phase, command, state in steps:
             code, said = program(h, *command)

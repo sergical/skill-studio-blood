@@ -12,11 +12,6 @@ or a link, VoiceOver gets wrong states and roles, and there is no easy long-text
 Checked on 28 December 2026 with Blood 0.0.26 on macOS 27.2. "Read" below means found in Blood's source or
 issue list and not tried here.
 
-![Dark](../../explore/ui/shots/dark.png)
-![Light](../../explore/ui/shots/light.png)
-
-The pictures are of the open window. The 24 skills in them are made up.
-
 ## What was built
 
 [explore/ui](../../explore/ui) reads skills with the same `facts` and `view` packages as the command.

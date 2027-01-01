@@ -53,9 +53,9 @@ extension LibraryTests {
             #expect(Dictionary(uniqueKeysWithValues: activity.tally.places.map { ($0.id, $0.found) }) == number { _, row in row["repo"] as? String ?? row["folder"] as? String })
         }
 
-        activity.lens = .init(agent: "cursor")
+        activity.lens = .init(agent: "grok")
         #expect(activity.month.days.allSatisfy { $0.words == nil })
-        #expect(activity.unheard.map { $0.name } == ["Cursor"])
+        #expect(activity.unheard.map { $0.name } == ["Grok Build"])
     }
 
     @Test func `the first start counts by itself, a count that fails keeps the numbers, and a day before the known history is not empty`() async throws {
@@ -154,6 +154,6 @@ struct MonthTests {
         #expect(opened("codex", in: "/src/notes") == "of codex")
         #expect(opened("codex", in: "/src/shop") == "of the shop")
         #expect(opened("pi", in: "/src/notes") == nil)
-        #expect(opened("cursor", in: nil) == nil)
+        #expect(opened("grok", in: nil) == nil)
     }
 }

@@ -63,7 +63,7 @@ fn asks_here(h: Here, m: Meant, i: u64, to: agents.Want, keep: bool) -> Result<A
     let folders = m.folders.filter { folder => state_of(a, i, folder) is .Some(_) }
     if folders.is_empty() { return .Err(.Absent) }
     let none: Cannot = if folders.all({ folder => state_of(a, i, folder) == .Some(to) }) { .Stands } else { .NoSetting }
-    if agent.switch_file.is_empty() || (agent.repo_own && !m.own) { return .Err(none) }
+    if agent.switch_file.is_empty() || (agent.repo_own && !m.own) || (to is .Off && !agent.alone.contains(.Off)) { return .Err(none) }
     for folder in folders {
         let s = skill_at(a, folder)
         // Claude Code alone says "only when I ask" in a file of its own. The others go by what stands in the skill's folder, which holds everywhere.

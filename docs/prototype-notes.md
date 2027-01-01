@@ -238,9 +238,9 @@ the search for "a saved file that fits" and the guess at which edits a turn "mad
   when it is then the only one.
 - **Off goes by name, for every agent.** Claude Code, Codex, pi, OpenCode and Grok Build keep off by the
   skill's name, and hold it for a skill of that name in every folder, also after a reinstall. The answer
-  says so. The `--global` flag that once asked for consent is gone. Cursor has no such setting: off for
-  every agent hides the skill there by two header lines, which Claude Code and Grok Build obey too, so
-  off for Cursor alone is refused.
+  says so. The `--global` flag that once asked for consent is gone. The desktop app of Grok Build has no such setting: off for
+  every agent hides the skill there by two header lines, which other agents obey too, so
+  off for Grok Build alone is refused where the app is.
 - **What a look at loaded skills cannot show is still asked apart.** A setting written for a folder that
   holds no skill, or another one that no agent loads yet, changes no agent's list today. So `strangers`
   still asks that the change's folder, each path an agent reached it by and each path a setting names it
@@ -676,7 +676,7 @@ section says what was rebuilt for that. Where it disagrees with the sections bel
 | N1. Rollback changed the tools list of Grok Build, or a YAML example in a skill's body | A key is found only at its place | unit: keys "a key is the key only at its place", change "a change is made and taken back by its keys"; flow: "section" |
 | N2. Redo appended a second JSON object or a second `[skills]`; undo claimed success after a comment was added | Redo sets its keys in the file as it is; the result is parsed in the flow. A comment does not hide a key. Undo and redo check the disk after each flip | the same change test; flow: "redo" |
 | N3. A private file's lines were copied into a `0644` record | The record holds keys only; the kept copy has the file's bits; the folder of changes is `0700` | unit: the first change test; flow: "private" |
-| N4. Crash for a skill only Cursor reads; crash for a home or a skill with `ô` | No indexing of an empty list; no slicing inside a character | flow: "cursor-only", "hôme"; the real Codex in a home called `hôme` |
+| N4. Crash for a skill only Grok Build reads; crash for a home or a skill with `ô` | No indexing of an empty list; no slicing inside a character | flow: "grok-only", "hôme"; the real Codex in a home called `hôme` |
 | N5. A folder that cannot be flushed left Codex changed and the history wrong | The failing edit is put back too, by what the disk holds | flow: "flush" |
 | N6. The look came after the change was marked done; a refused rollback was not said | The change is open during the look; what could not be put back is named | unit: "a change stays open while its outcome is looked at" |
 | N7. A hidden OpenCode skill turned the visible one off; a wish moved to another skill in a folder of the same name | Hidden means no key, and the command is refused. A wish under another name is the same wish only when it leads to the same copies | flow: "hidden", "twonames" |
@@ -691,7 +691,7 @@ section says what was rebuilt for that. Where it disagrees with the sections bel
 | D. An author's ask beside OpenCode's own key made every `apply` roll back | Carrying an ask to Codex hopes for Codex only | flow: "held" |
 | E. A folder's name for two different skills picked the first | Refused, naming both | flow: "folder" |
 | F. `set auto` changed Codex's policy in a skill Codex does not read | No row, no key | flow: "policy" |
-| G. Off for Cursor made other agents ask-only without saying so | The answer says so, and lists every agent that reads the skill | flow: "held" |
+| G. Off for Grok Build made other agents ask-only without saying so | The answer says so, and lists every agent that reads the skill | flow: "held" |
 | H. `pdf = {` crashed `look` and `apply`; `pdf = "auto"` was ignored | Named and refused; `auto` is a wish, and such a skill's ask is not carried to Codex | unit: plan "a wish reads back"; flow: "wants" |
 | I. A Grok Build list over several lines and a single-quoted Codex path were not found | Both are read and edited | unit: keys; flow: "lists" |
 | J. A header with Windows line ends was broken for three agents | It is a header; a new line ends as the others do | flow: "lists" |
@@ -718,7 +718,7 @@ section says what was rebuilt for that. Where it disagrees with the sections bel
   the program cannot edit safely is refused, with the line to add by hand".)
 - OpenCode's own key `metadata["opencode/autoinvoke"]` is read, not written. `set ask` on such a skill is
   refused with OpenCode's row as the reason.
-- Off for Cursor is the header's key, so every agent that reads the header asks first. The answer says so.
+- Off for Grok Build is the header's key, so every agent that reads the header asks first. The answer says so.
 
 **How it was checked, 26 December, 13:10**
 
@@ -776,7 +776,7 @@ below, this section is right.
 |---|---|---|
 | Two wishes for one skill, under its folder's name and its header's, made `apply` alternate | `apply` refuses them when they ask different things, names both, and changes nothing. Two that ask the same are one wish. `look` names them too | flow: "wishes" |
 | A setting under the wrong name (Claude Code's link name given to OpenCode, a nested skill's own name given to Claude Code, a folder's name given to Grok Build) | The name is the view's row name for that agent | flow: "names" |
-| A command for one agent reached skills that agent does not load | No row, no write. For one agent it is refused: "Cursor does not read solo from here" | flow: "reach" |
+| A command for one agent reached skills that agent does not load | No row, no write. For one agent it is refused: "Grok Build does not read solo from here" | flow: "reach" |
 | Codex: another skill's row was removed because a comment held this skill's path | A row is this skill's when its `path` value is the file | unit: "a setting is found however the person spelled it" |
 | Grok Build: the list of another section, or one in a comment, was edited | Only `disabled` under `[skills]`, line by line | the same unit test, and flow: "spell" |
 | A linked private header or Codex file became an ordinary file | The file behind the link is edited. The link and the mode stay | flow: "modes" |
@@ -824,7 +824,7 @@ below, this section is right.
 | `blood test` on the five parts, with `BLOOD_NO_VERDICT_CACHE=1` | 25 of 25: change 8, facts 4, plan 7, uses 4, view 2. Three of them cut the power at every step of turning off, undo and `set ask` |
 | `bash checks/flow.sh` | 6 of 6 parts. The sixth holds one small home per group of findings |
 | The real Codex 0.180.0, throwaway home | `set pdf off --agent codex` hides pdf; a table added to its file, then `undo`: pdf is back and the table stayed; `set notes ask` hides notes; `set notes auto` brings it back |
-| Read-only on the real home, from the Skill Studio repo | `look` 30 ms, 1,897 bytes. `uses`, every log again with the new read rule: 6.3 s on a busy machine. Claude Code called 226, read 262, typed 92; Codex read 512 (514 before: reads in hidden or too deep folders went), typed 8; Cursor read 47; OpenCode called 202, read 64; pi read 5 |
+| Read-only on the real home, from the Skill Studio repo | `look` 30 ms, 1,897 bytes. `uses`, every log again with the new read rule: 6.3 s on a busy machine. Claude Code called 226, read 262, typed 92; Codex read 512 (514 before: reads in hidden or too deep folders went), typed 8; Grok Build read 47; OpenCode called 202, read 64; pi read 5 |
 
 **Lines**
 
@@ -861,7 +861,7 @@ section is right.
   that lies deeper counts by the agent's own rule for nested skills: never for Claude Code, inside grouping folders
   but not inside a skill for OpenCode and pi, anywhere for Codex. Another
   agent's project folder still counts only when one of its own folders is a link to it (the Skill Studio repo links
-  `.claude/skills` to `.agents/skills`). For Cursor, which writes no folder for a session, the project is told by
+  `.claude/skills` to `.agents/skills`). For the desktop app of Grok Build, which writes no folder for a session, the project is told by
   the name of the folder its transcript is in, which has to match exactly.
 - **`look` says more of what needs you.** "Not what you wanted" names the skills for which the wants file asks more
   than the disk has, with the command that fixes it. "Agents disagree" names a skill one agent offers on its own
@@ -879,8 +879,7 @@ section is right.
 | Codex 0.180.0 | `.agents/skills` and `.codex/skills` up to the repo's root | six folders deep, also inside another skill and behind a link | Asked: `codex debug prompt-input` in a throwaway home, from `repo/packages/web`, listed the skill in `repo/.agents/skills` and the one in `~/.agents/skills/team/lint` |
 | OpenCode 2.6.6 | all four of its project folders, up to the top of the disk | inside grouping folders, six deep | Its documents (opencode.ai/docs/skills). Not asked: it prints its skills only to a model |
 | pi 1.11.0 | `.agents/skills` up to the repo's root; `.pi/skills` only in the current folder | inside grouping folders, not inside a skill | Its `docs/skills.md` and its code. The same code puts project skills before global ones, which the table now says |
-| Cursor | none | no | A guess. Its documents page moved and its command-line agent is not on this Mac |
-| Grok Build | none | no | A guess. It is not on this Mac |
+| Grok Build | none | no | A guess. Its documents page moved and it is not on this Mac |
 
 **Asked of Codex 0.180.0** in a throwaway home with the skills pdf, notes, `team/lint` and a repo's skill `top`,
 from `repo/packages/web`. After each command, `codex debug prompt-input` listed: The same was asked again after
@@ -905,11 +904,11 @@ both are listed by Codex and shown by the program, an off setting written by han
 | `look --json` | 30 ms | 509 KB, 1,323 rows, 137 from a list alone, 241 skill folders, 15 of them nested |
 | `show testing` | 30 ms | |
 | `uses`, nothing changed | 70 to 90 ms | |
-| `uses`, every log again: 658 Claude Code logs, 282 Codex, 12 pi, 17 Cursor, 1 OpenCode database | 1.7 s on a quiet machine, 5.5 to 6.3 s with a load average near 9 | |
+| `uses`, every log again: 658 Claude Code logs, 282 Codex, 12 pi, 17 of Grok Build's desktop app, 1 OpenCode database | 1.7 s on a quiet machine, 5.5 to 6.3 s with a load average near 9 | |
 
 The stricter rule for reads changed the counts on this Mac like this: Claude Code 281 reads to 261, Codex 511 to 514
-(three new sessions), Cursor 48 to 47. The 20 that went are Claude Code sessions in the readily repo opening
-`.agents/skills/verify-readily/SKILL.md`: that repo has no `.claude/skills`, so Claude Code cannot load that skill.
+(three new sessions), Grok Build 48 to 47. The 20 that went are Claude Code sessions in one repo opening
+`.agents/skills/<name>/SKILL.md`: that repo has no `.claude/skills`, so Claude Code cannot load that skill.
 
 **How it was checked**
 
@@ -920,7 +919,7 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 | `bash checks/flow.sh` | 5 of 5 parts. New cases: Codex's key and its undo, `set auto` after `set off` for every agent, an off setting through a link, a cut skill that was turned off, OpenCode sessions that left its database before a reader change, a repo's skill seen from a folder below, a nested skill, a read by an agent that cannot load the skill, `--preview`, `history`, "Not what you wanted", comments in the wants file |
 | The real Codex | The table above |
 | Read-only commands on the real home | The table above |
-| A review by another model (Codex, `gpt-6.3-astra`), four rounds | Round four, on the nested read fix: the fix and its test were confirmed, and 7 more findings were fixed without another review: a wish written under a folder's name is now the same wish as one under the header's name, Claude Code and OpenCode are told the name of the folder or link they reach a skill through, OpenCode's later rule wins when reading and writing, a Cursor read through a linked project folder counts, and a Codex row written without spaces is found and takes no comment of the next section with it. Round three: 5 findings, all fixed, and those fixes were not reviewed again: a Codex row with its lines in another order or with a comment, a wish kept under one name when a skill's folder and header differ, OpenCode's `"*": "deny"`, read counts for a skill inside a linked skill, and a heading with a comment. Round two: 11 findings about the fixes and about links to groups of skills, all fixed. Round one: 15 findings, all fixed. Among them: taking a skill out of a JSON settings file now stays inside the right object (OpenCode's `permission.bash` kept an entry of the same name), `set ask` after `set off` takes the off settings out, a new settings file keeps the permission bits of the old one, only Codex's `agents` folder comes and goes with a change, a copy in a folder above the repo is not written by `apply`, a preview writes nothing, and Cursor's project must match exactly |
+| A review by another model (Codex, `gpt-6.3-astra`), four rounds | Round four, on the nested read fix: the fix and its test were confirmed, and 7 more findings were fixed without another review: a wish written under a folder's name is now the same wish as one under the header's name, Claude Code and OpenCode are told the name of the folder or link they reach a skill through, OpenCode's later rule wins when reading and writing, a Grok Build read through a linked project folder counts, and a Codex row written without spaces is found and takes no comment of the next section with it. Round three: 5 findings, all fixed, and those fixes were not reviewed again: a Codex row with its lines in another order or with a comment, a wish kept under one name when a skill's folder and header differ, OpenCode's `"*": "deny"`, read counts for a skill inside a linked skill, and a heading with a comment. Round two: 11 findings about the fixes and about links to groups of skills, all fixed. Round one: 15 findings, all fixed. Among them: taking a skill out of a JSON settings file now stays inside the right object (OpenCode's `permission.bash` kept an entry of the same name), `set ask` after `set off` takes the off settings out, a new settings file keeps the permission bits of the old one, only Codex's `agents` folder comes and goes with a change, a copy in a folder above the repo is not written by `apply`, a preview writes nothing, and Grok Build's project must match exactly |
 
 **Decided, with the reason**
 
@@ -932,7 +931,7 @@ The stricter rule for reads changed the counts on this Mac like this: Claude Cod
 
 **Still missing or not known**
 
-- OpenCode's, Cursor's and Grok Build's rules were not asked of the agents themselves. See the table.
+- OpenCode's and Grok Build's rules were not asked of the agents themselves. See the table.
 - pi goes on to the top of the disk when the folder is in no repo. The program stops at the current folder then.
 - A repo's skill that Claude Code reaches through a link from `.claude/skills/NAME` to a folder that is no agent's
   folder (`repo/skills/NAME`): a read of the real file is not counted. Global links of that kind are.
@@ -979,7 +978,7 @@ branch `feat/blood-off-by-setting`. Where the two disagree, this section is righ
   `SKILL.md` it can see with its own tool, or printed it with `cat`, `head`, `tail`, `nl`, `less`, `more`, `bat` or
   `sed -n`. "Can see" means the file is in a skill folder under the home folder, under the session's folder or a
   folder above it, or in a plugin the home folder holds. A command that only names the file (`ls`, `git diff`,
-  `rg`, `find`, `stat`, `wc`) does not count, and neither does a copy in a source repo or in another repo. Readers exist for Claude Code, Codex, pi and Cursor logs and for OpenCode's
+  `rg`, `find`, `stat`, `wc`) does not count, and neither does a copy in a source repo or in another repo. Readers exist for Claude Code, Codex, pi and Grok Build logs and for OpenCode's
   database. An agent with no history is reported as unknown. The index is a record, one file per machine under
   `~/.agents/skill-studio-blood/uses/`: a log is read again only when its size or time changed, and a log that is
   gone keeps its uses. `look` and `show` print the last counts without reading a log.
@@ -999,7 +998,7 @@ branch `feat/blood-off-by-setting`. Where the two disagree, this section is righ
 | `look --json` | 16 ms | 440 KB, 1,280 rows, 152 of them from a list alone |
 | `show testing` | 16 ms | |
 | `uses`, nothing changed since the last run | 45 to 65 ms | 171 skills |
-| `uses`, from an empty index: 651 Claude Code logs, 270 Codex, 12 pi, 17 Cursor, 1 OpenCode database | 3.2 s, and 4.4 s with a load average of 13 | |
+| `uses`, from an empty index: 651 Claude Code logs, 270 Codex, 12 pi, 17 of Grok Build's desktop app, 1 OpenCode database | 3.2 s, and 4.4 s with a load average of 13 | |
 
 The times of the first three rows are the wall clock less about 20 ms that the timing script itself takes.
 
@@ -1014,7 +1013,7 @@ The times of the first three rows are the wall clock less about 20 ms that the t
   misses four of those, which are real: the model built a `cat` command from variables, so only the finished
   command names the file. The script also counted 7 paths whose name is a shell variable or a pattern, such as
   `$s`, which the rule leaves out.
-- Not compared: OpenCode (266 uses), Cursor (48) and pi (5) have no second count.
+- Not compared: OpenCode (266 uses), Grok Build (48) and pi (5) have no second count.
 
 **How it was checked**
 
@@ -1076,7 +1075,7 @@ It reads the home folder named by `HOME`. Point `HOME` at a copy to try the comm
 | Part | Lines | What it does | May touch |
 |---|--:|---|---|
 | `core/disk` | 150 | Two services. `Read` looks. `Change` swaps two paths or keeps a new file, and cannot delete. Also the hash git gives a file or a folder | files |
-| `core/agents` | 63 | One row per agent: Claude Code, Codex, OpenCode, pi, Cursor, Grok Build | nothing |
+| `core/agents` | 63 | One row per agent: Claude Code, Codex, OpenCode, pi, Grok Build | nothing |
 | `core/facts` | 232 | Reads folders, links, headers and Claude Code's settings into flat tables | `Read` |
 | `core/view` | 102 | For each agent and skill: what the agent makes of it, and the cause | nothing |
 | `core/plan` | 46 | "Turn this skill off" as a list of paths to move, or a sentence saying why not | nothing |
