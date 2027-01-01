@@ -38,7 +38,7 @@ fn server_in(a: agents.Agent, text: str) -> Result<Option<OurEntry>, bool> {
         let at: Vec<str> = ["mcp_servers", SERVER]
         if !keys.has(text, at) { return if keys.paths(text) is .None { .Err(true) } else { .Ok(.None) } }
         let (command, more): (Vec<str>, Vec<str>) = ([], [])
-        for (path, value) in keys.under(text, at) ?? [] {
+        for (path, value) in keys.under(text, at) ?? { return .Err(true) } {
             if path == ["command"] { command.push(keys.bare(value)) } else if path != ["args"] && !(path == ["enabled"] && value.trim() == "true") && !path.is_empty() && !more.contains(path[0]) { more.push(path[0].clone()) }
         }
         if !command.is_empty() { command.append_move(keys.items(text, at, "args") ?? []) }
@@ -133,7 +133,11 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
         let was = served(a, r.home, own)
         if was is .Here { done += 1; lines.push("${a.name} is connected already."); continue }
         // An agent writes the entry anew, so what else the person set there would be gone.
-        let old = match entry_of(a, r.home) { .Ok(.Some(e)) => e, _ => OurEntry { command: [], more: [] } }
+        let old = match entry_of(a, r.home) {
+            .Ok(.Some(e)) => e,
+            .Ok(.None) => OurEntry { command: [], more: [] },
+            .Err(_) => { failed += 1; lines.push("${a.name} was not connected. Its settings in ${file} cannot be read, so it is not known what would be lost."); continue }
+        }
         if !old.more.is_empty() { failed += 1; lines.push("${a.name} was not connected. Its entry ${SERVER} in ${file} has settings of its own, which would be lost: ${spoken(old.more)}. Give the entry another name, or take it away, and connect again."); continue }
         let (tool, args) = adding(a, own)
         let typed = "${program_name(tool)} ${std.text.join(args.map { x => disk.typed(x) }, " ")}"
@@ -142,8 +146,8 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
         if a.id is .Claude && was is .Elsewhere && agent_runs(tool, ["mcp", "remove", "--scope", "user", SERVER], r.home) is .Some(why) { failed += 1; lines.push("${a.name} was not connected. ${why}"); continue }
         if agent_runs(tool, args, r.home) is .Some(why) {
             failed += 1
-            let (_, again) = adding(a, old.command)
-            let back = if a.id is .Claude && was is .Elsewhere { if agent_runs(tool, again, r.home) is .None { " It has the entry ${SERVER} that it had before." } else { " The entry ${SERVER} that it had was taken away before. To have it back: ${program_name(tool)} ${std.text.join(again.map { x => disk.typed(x) }, " ")}" } } else { "" }
+            // What the old command was given can be a secret, so it is not told.
+            let back = if !(a.id is .Claude && was is .Elsewhere) { "" } else if agent_runs(tool, adding(a, old.command).1, r.home) is .None { " It has the entry ${SERVER} that it had before." } else { " The entry ${SERVER} that it had was taken away before, and could not be put back. Add it again yourself." }
             lines.push("${a.name} was not connected. ${why}${back}")
             continue
         }
