@@ -16,4 +16,4 @@ pub struct Try { agent: str, session: u64, at: str, outcome: Outcome, skills: Ve
 
 /// `from` is `None` for all known time, `here` for every folder, and `counted` while no history may be read.
 @derive(Eq, Show, std.Json)
-pub struct Pulls { from: Option<str>, to: str, here: Option<str>, counted: Option<str>, agents: Vec<Heard>, made: u64, failed: u64, unknown: u64, skills: Vec<Before>, tries: Vec<Try>, unread: Vec<Unread> }
+pub struct Pulls { from: Option<str>, to: str, here: Option<str>, counted: Option<str>, agents: Vec<Heard>, made: u64, failed: u64, unknown: u64, skills: Vec<Before>, tries: Vec<Try> }

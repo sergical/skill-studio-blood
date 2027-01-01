@@ -29,15 +29,20 @@ fn server_files(a: agents.Agent, home: str) -> Vec<str> {
     }
 }
 
-/// The command that `text`, a settings file of agent `a`, gives for our server. `None` when it has none, and empty when it is no program on this Mac.
-fn server_in(a: agents.Agent, text: str) -> Result<Option<Vec<str>>, bool> {
+/// An entry for our server: the command, empty when it is no program on this Mac, and the names of what else the person set in it.
+struct OurEntry { command: Vec<str>, more: Vec<str> }
+
+/// The entry that `text`, a settings file of agent `a`, has for our server.
+fn server_in(a: agents.Agent, text: str) -> Result<Option<OurEntry>, bool> {
     if a.id is .Codex | .Grok {
         let at: Vec<str> = ["mcp_servers", SERVER]
         if !keys.has(text, at) { return if keys.paths(text) is .None { .Err(true) } else { .Ok(.None) } }
-        let command: Vec<str> = []
-        for (path, value) in keys.under(text, at) ?? [] { if path == ["command"] { command.push(keys.bare(value)) } }
+        let (command, more): (Vec<str>, Vec<str>) = ([], [])
+        for (path, value) in keys.under(text, at) ?? [] {
+            if path == ["command"] { command.push(keys.bare(value)) } else if path != ["args"] && !(path == ["enabled"] && value.trim() == "true") && !path.is_empty() && !more.contains(path[0]) { more.push(path[0].clone()) }
+        }
         if !command.is_empty() { command.append_move(keys.items(text, at, "args") ?? []) }
-        return .Ok(.Some(command))
+        return .Ok(.Some(OurEntry { command, more }))
     }
     let .Some(v) = keys.parsed(text, a.id is .OpenCode) else { return .Err(true) }
     // OpenCode had the servers themselves under `mcp` before it had `servers` there.
@@ -52,22 +57,34 @@ fn server_in(a: agents.Agent, text: str) -> Result<Option<Vec<str>>, bool> {
             if part.as_str() is .Some(one) { command.push(one.clone()) }
             if part is .List { items } { for i in 0..items.len() { if items[i].as_str() is .Some(one) { command.push(one.clone()) } } }
         }
-        return .Ok(.Some(command))
+        let more: Vec<str> = []
+        let usual: Vec<str> = ["command", "args", "type"]
+        if server is .Object { keys: names, values } {
+            for i in 0..names.len() {
+                let empty = values[i] is .Object { keys: its, .. } && its.len() == 0
+                if !(usual.contains(names[i]) || (names[i] == "enabled" && values[i] is .Bool { value: true }) || empty) { more.push(names[i].clone()) }
+            }
+        }
+        return .Ok(.Some(OurEntry { command, more }))
+    }
+    .Ok(.None)
+}
+
+/// The entry that agent `a` goes by. An error when its settings cannot be read.
+fn entry_of(a: agents.Agent, home: str) -> Result<Option<OurEntry>, bool> needs { disk.Read } {
+    for file in server_files(a, home) {
+        let data = std.bytes.Bytes.new()
+        disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { return .Err(true) } }
+        match server_in(a, data.to_str() ?? { return .Err(true) }) {
+            .Ok(.None) => {}
+            found => return found,
+        }
     }
     .Ok(.None)
 }
 
 fn served(a: agents.Agent, home: str, own: Vec<str>) -> Served needs { disk.Read } {
-    for file in server_files(a, home) {
-        let data = std.bytes.Bytes.new()
-        disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { return .Unknown } }
-        match server_in(a, data.to_str() ?? { return .Unknown }) {
-            .Err(_) => return .Unknown,
-            .Ok(.None) => {}
-            .Ok(.Some(command)) => return if command == own { .Here } else { .Elsewhere },
-        }
-    }
-    .Not
+    match entry_of(a, home) { .Err(_) => .Unknown, .Ok(.None) => .Not, .Ok(.Some(e)) => if e.command == own { .Here } else { .Elsewhere } }
 }
 
 /// The command of agent `a` that adds the server. Cursor has none, and asks the person itself once it is given this address.
@@ -109,10 +126,15 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
     if own[0].contains("/AppTranslocation/") || own[0].starts_with("/Volumes/") { return answer.refused(.Failed, "Nothing was changed, because this copy of Skill Studio will not stay where it is now. Move it to the folder Applications, open it there and connect again.") }
     let these = if given.is_empty() { r.who.clone() } else { r.all.filter { a => given.contains(a.key) } }
     let (lines, done, failed): (Vec<str>, u64, u64) = ([], 0, 0)
+    let hidden = these.filter { a => r.hidden.any { h => h.id == a.id } }
     for a in these {
+        if hidden.any({ h => h.id == a.id }) { failed += 1; lines.push("${a.name} was not connected. It is hidden, so nothing is written in its settings."); continue }
         let file = answer.short(r.home, server_files(a, r.home)[0])
         let was = served(a, r.home, own)
         if was is .Here { done += 1; lines.push("${a.name} is connected already."); continue }
+        // An agent writes the entry anew, so what else the person set there would be gone.
+        let old = match entry_of(a, r.home) { .Ok(.Some(e)) => e, _ => OurEntry { command: [], more: [] } }
+        if !old.more.is_empty() { failed += 1; lines.push("${a.name} was not connected. Its entry ${SERVER} in ${file} has settings of its own, which would be lost: ${spoken(old.more)}. Give the entry another name, or take it away, and connect again."); continue }
         let (tool, args) = adding(a, own)
         let typed = "${program_name(tool)} ${std.text.join(args.map { x => disk.typed(x) }, " ")}"
         if r.preview { lines.push("${a.name}: ${if was is .Elsewhere { "its server ${SERVER} starts something else, and would start this program: " } else { "" }}${typed}"); continue }
@@ -120,7 +142,9 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
         if a.id is .Claude && was is .Elsewhere && agent_runs(tool, ["mcp", "remove", "--scope", "user", SERVER], r.home) is .Some(why) { failed += 1; lines.push("${a.name} was not connected. ${why}"); continue }
         if agent_runs(tool, args, r.home) is .Some(why) {
             failed += 1
-            lines.push("${a.name} was not connected. ${why}${if a.id is .Claude && was is .Elsewhere { " The server ${SERVER} that it had was taken away before. To add it by hand: ${typed}" } else { "" }}")
+            let (_, again) = adding(a, old.command)
+            let back = if a.id is .Claude && was is .Elsewhere { if agent_runs(tool, again, r.home) is .None { " It has the entry ${SERVER} that it had before." } else { " The entry ${SERVER} that it had was taken away before. To have it back: ${program_name(tool)} ${std.text.join(again.map { x => disk.typed(x) }, " ")}" } } else { "" }
+            lines.push("${a.name} was not connected. ${why}${back}")
             continue
         }
         if a.id is .Cursor { done += 1; lines.push("Cursor opens and asks whether to add the server."); continue }
@@ -128,5 +152,5 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
     }
     let end: answer.End = if failed == 0 { .Done } else if done == 0 { .Failed } else { .Partial }
     let a = look(r.who, r.home, r.folder)
-    answer.Answer { end, ..answer.done(std.text.join(lines, "\n"), unchanged(a, [])) }
+    answer.Answer { end, next: if hidden.is_empty() { [] } else { [show_again(hidden)] }, ..answer.done(std.text.join(lines, "\n"), unchanged(a, [])) }
 }

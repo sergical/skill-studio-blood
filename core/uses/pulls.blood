@@ -11,8 +11,8 @@ pub struct Pull { agent: str, call: str, session: str, folder: str, at: i64, out
 /// The agents whose logs tell of it, by their names.
 pub fn tells_of_pulls(a: agents.Agent) -> bool { a.id is .Claude || a.id is .Codex }
 
-/// Whether `command` runs `gh pr create`, and then whether an address it prints is that of the new pull request. Another `gh` after it can print the address of an old one. When making
-/// one failed, `gh` says so, unless the command hides errors or has the other one for that case.
+/// Whether `command` runs `gh pr create`, and then whether an address it prints is that of the new pull request. Another `gh` can print the address of an old one. When making
+/// one failed, `gh` says so, unless the command hides errors, or runs only one of the two.
 fn creates(command: str) -> Option<bool> {
     let (made, sure, chained) = (false, true, true)
     for c in commands(command) {
@@ -22,7 +22,7 @@ fn creates(command: str) -> Option<bool> {
         if gh && words.len() > 2 && words[1] == "pr" && words[2] == "create" && !(words.any { w => w == "--dry-run" || w == "--web" || w == "-w" || w == "--help" }) {
             made = true
             chained = true
-        } else if made && gh && !chained { sure = false }
+        } else if gh && !c.unseen && !(made && chained) { sure = false }
         if c.end != '&' { chained = false }
     }
     if made { .Some(sure || !(command.contains("||") || command.contains("/dev/null"))) } else { .None }

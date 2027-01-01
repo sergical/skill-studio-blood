@@ -12,7 +12,7 @@ fn pulls(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<answe
     let .Some((from, to)) = days_of(asked.period, today) else { return answer.refused(.WrongUse, AFTER_TODAY) }
     let repo = if asked.here { disk.repo_of(folder) } else { "" }
     let root = if repo.is_empty() { folder.clone() } else { repo.clone() }
-    let out = answer.Pulls { from: written(from), to: std.time.format_date(to), here: if asked.here { .Some(root.clone()) } else { .None }, counted: .None, agents: [], made: 0, failed: 0, unknown: 0, skills: [], tries: [], unread: [] }
+    let out = answer.Pulls { from: written(from), to: std.time.format_date(to), here: if asked.here { .Some(root.clone()) } else { .None }, counted: .None, agents: [], made: 0, failed: 0, unknown: 0, skills: [], tries: [] }
     if !reads_history(who) { return answer.done("${HISTORY_OFF} Which skills ran before a pull request is unknown.\n", out) }
 
     let lost: Vec<facts.Unread> = []
@@ -27,11 +27,14 @@ fn pulls(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<answe
 
     all.sort_by { x, y => x.at.cmp(y.at) }
     let used: Map<str, Vec<u64>> = Map.new()
+    // The repo of a folder as it was when it was counted: a worktree can be gone since.
+    let repos: Map<str, str> = Map.new()
     for i in 0..all.len() {
         let key = "${all[i].agent}\t${all[i].session}"
         let of = used.lookup_str(key) ?? []
         of.push(i)
         used.insert(key, of)
+        if !all[i].repo.is_empty() { repos.insert(all[i].folder.clone(), all[i].repo.clone()) }
     }
     let q = Question { from, to, name: "", meant: [], only: .None, here: asked.here, repo, root }
     // The first day is one of this Mac's clock, which is less than a day from UTC.
@@ -43,7 +46,7 @@ fn pulls(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<answe
     for t in tries {
         let on = date_of(t.at)?
         if on > to || (from is .Some(f) && on < f) || uses.passing(t.folder, home) { continue }
-        if !is_here(q, uses.Use { skill: "", agent: t.agent.clone(), session: t.session.clone(), folder: t.folder.clone(), repo: if asked.here { disk.repo_of(t.folder) } else { "" }, at: t.at, kind: .Called }, a.facts.root) { continue }
+        if !is_here(q, uses.Use { skill: "", agent: t.agent.clone(), session: t.session.clone(), folder: t.folder.clone(), repo: if !asked.here { "" } else { repos.lookup_str(t.folder) ?? disk.repo_of(t.folder) }, at: t.at, kind: .Called }, a.facts.root) { continue }
         let key = "${t.agent}\t${t.session}"
         if !sessions.contains_str(key) {
             let n = (last.lookup_str(t.agent) ?? 0) + 1
@@ -65,12 +68,12 @@ fn pulls(g: Agents, home: str, folder: str, asked: Asked) -> answer.Answer<answe
     }
     out.skills.sort_by { x, y => if x.pulls == y.pulls { std.text.cmp(x.name, y.name) } else { y.pulls.cmp(x.pulls) } }
     out.counted = .Some(local_time(now.ns)?)
-    out.unread = answer.unread(home, a.agents, lost)
-    answer.Answer { next: answer.allow(lost), ..answer.done(pulls_text(g.who, home, out, lost), out) }
+    // What could not be read is told for its agent and not by its path: a log is named after its session.
+    answer.Answer { next: answer.allow(lost), ..answer.done(pulls_text(home, out), out) }
 }
 
 /// The answer as a person reads it.
-fn pulls_text(who: Vec<agents.Agent>, home: str, p: answer.Pulls, lost: Vec<facts.Unread>) -> str {
+fn pulls_text(home: str, p: answer.Pulls) -> str {
     let when = if p.from is .Some(first) { "${first} to ${p.to}" } else { "in all known time up to ${p.to}" }
     let place = if p.here is .Some(root) { ", in ${answer.short(home, root)}" } else { "" }
     let out = "Pull requests by ${spoken(p.agents.map { a => a.name.clone() })}, ${when}${place}: ${p.made} made, ${p.failed} failed, ${p.unknown} not known. By the logs on this Mac: a script can hide one.\n"
@@ -86,6 +89,5 @@ fn pulls_text(who: Vec<agents.Agent>, home: str, p: answer.Pulls, lost: Vec<fact
         out.push("  ${day(t.at)}  ${name}, session ${t.session}: ${came}, after ${if t.skills.is_empty() { "no skill" } else { std.text.join(t.skills, ", ") }}\n")
     }
     for h in p.agents { if h.why is .Some(why) { out.push("Not all is known for ${h.name}: ${why}\n") } }
-    for x in lost { out.push("${closed(x, who, home)}\n") }
     out
 }

@@ -242,22 +242,13 @@ struct AddSkills: View {
         }
     }
 
-    /// The program says what is wrong with a text that is no skill, and writes nothing then.
+    /// The program takes the name from the text, says what is wrong with one that is no skill, and writes nothing then.
     private func write() {
         (problem, isAdding) = (nil, true)
-        let name = Self.name(in: pasted)
-        browser.add(["new", name], [name], text: pasted) { trouble in
+        browser.add(["new"], [], text: pasted) { trouble in
             isAdding = false
             if let trouble { problem = trouble } else { browser.isAdding = false }
         }
-    }
-
-    /// What the header of a skill calls it. Without one the program answers what a header has to be.
-    static func name(in text: String) -> String {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-        let header = lines.first == "---" ? lines.dropFirst().prefix { $0 != "---" } : []
-        let name = header.first { $0.hasPrefix("name:") }?.dropFirst(5).trimmingCharacters(in: CharacterSet(charactersIn: " \"'")) ?? ""
-        return name.isEmpty || name.hasPrefix("-") ? "skill" : name
     }
 
     private func add(_ told: Offered) {

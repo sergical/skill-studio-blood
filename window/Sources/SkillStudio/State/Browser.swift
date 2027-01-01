@@ -352,7 +352,7 @@ final class Browser {
     }
 
     /// Goes from Home to the page of an agent and all its skills, which are the ones that Home has counted.
-    func openPage(of agent: Agent.ID) { (shelf, filters) = (.agent(agent), Filters()) }
+    func openPage(of agent: Agent.ID) { (shelf, filters, chosen) = (.agent(agent), Filters(), nil) }
 
     /// Goes to all uses of the last 30 days, of one agent or of all, which are the ones that Home and the page of the agent have counted.
     func openActivity(of agent: Agent.ID? = nil) {
@@ -466,7 +466,7 @@ final class Browser {
         let before = Set(library.skills.map(\.id))
         library.add(args, names, text: text) { place in
             if let complaint = self.library.complaints[place], complaint.undo == nil { return ended(complaint.said) }
-            let new = self.library.skills.filter { !before.contains($0.id) && names.contains($0.name) }.map(\.id)
+            let new = self.library.skills.filter { !before.contains($0.id) && (names.isEmpty || names.contains($0.name)) }.map(\.id)
             if new.count == 1 { self.open(new[0]) } else if !new.isEmpty { self.open(.many(new)) }
             if let words = self.library.complaints[place]?.said { self.library.unseen = (place, words) }
             ended(nil)

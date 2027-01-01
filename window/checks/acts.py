@@ -135,7 +135,7 @@ def check(base):
             press("Read fresh from acme/pack"); wait("Use fresh."); press("Trust and Add"); same("add", "acme/pack", "fresh", "--trust"); undone("a skill found on skills.sh"); assert len(Store.asked) == 1 and "q=.NET%20paint" in Store.asked[0], Store.asked
             # A text that the person has. One without a header is refused in the sheet, and what they typed stays there.
             use("menu", "Add Skills…"); wait("A repo on GitHub"); use("choose", "Where from", "Paste a Text"); use("type", "Text of the skill", "Just words."); press("Add", "it has no header"); assert files(one) == before
-            mine = text_of("pasted", "Mine, with ümläuts.\n"); use("type", "Text of the skill", mine); press("Add"); same("new", "pasted", text=mine); undone("a pasted skill")
+            mine = text_of("pasted", "Mine, with ümläuts.\n"); use("type", "Text of the skill", "\n" + mine); press("Add"); same("new", "pasted", text=mine); undone("a pasted skill")
             # All that a source brought, together.
             write(base / "pack/skills/plain/SKILL.md", text_of("plain", "Newest.\n")); git(base / "pack", "commit", "-qam", "z")
             # The skill that is the person's own is from there too, by another record, and stays out of it.

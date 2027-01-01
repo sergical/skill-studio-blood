@@ -179,7 +179,7 @@ What each command adds:
 | `repo` | See [Repos](#repos) |
 | `agents` | `agents`: those that count, as in every other answer, each with `skills`, how many `list --agent` has, `last`, the day it last used one, or null, `history`, whether its history is read, and `why` its uses are not known, or null, in the words `uses` has for it. `hidden` and `absent`: those a person hid, and those not found on this Mac, each with `id` and `name`. `counted`: when uses were last counted, or null. And `unread` |
 | `agents settings` | Detects agents without reading session logs or saved counts. `history` is true, false or null if unanswered. Each row of `agents` has `id`, `name`, `found` on this Mac, `shown` (not hidden), `excluded` (history excluded by name even with the switch on) and `server`: whether its MCP server `skill-studio` starts this program (`here`), something else (`elsewhere`), is not there (`none`) or cannot be known (`unknown`). |
-| `agents connect [AGENT…]` | Answers like `set`, with no `undo`: each agent’s own command writes its settings. With exit number 4 some were connected and others not. |
+| `agents connect [AGENT…]` | Answers like `set`, with no `undo`: each agent’s own command writes its settings. With exit number 4 some were connected and others not. An agent that is hidden, or whose entry `skill-studio` has settings of its own such as `env`, is left as it is, and `said` says so. |
 | `agents settings on\|off\|keep [hide=AGENT…] [show=AGENT…]` | One change like `set`. Set or keep history permission and change only the named agents’ visibility. Per-agent history exclusions stay. Ask for a new list after saving or undoing. |
 | `agents hide`, `agents show` | `show` takes an agent out of both lists, the hidden ones and those whose history is not read, so `--history` is for `hide` alone: with `show` it is `WrongUse`, and `next` has the `show` without it. Else the same as `set`, with the agents that count from now on in `agents`. Every row has another `each` then, so `skills` holds them all, and `gone` those that only a hidden agent has. After it, and after `undo` or `redo` of one, a reader asks `list` again: the uses in every `record` and what `list` says of plugins go by the agents that count, and no answer of a command that writes has those |
 | `repo add`, `repo hide` | The same as `set`, with every list empty: no skill changed. A reader asks `repo` and `list --all-repos` again |
@@ -634,15 +634,14 @@ name it asks only for that skill or that source.
   "agents": [{ "id": "codex", "name": "Codex", "since": "2026-12-02", "why": null, "may_have_more": false }],
   "made": 2, "failed": 1, "unknown": 0,
   "skills": [{ "name": "review", "pulls": 2 }],
-  "tries": [{ "agent": "codex", "session": 1, "at": "2026-12-30T09:15:00+01:00", "outcome": "made", "skills": ["review"] }],
-  "unread": []
+  "tries": [{ "agent": "codex", "session": 1, "at": "2026-12-30T09:15:00+01:00", "outcome": "made", "skills": ["review"] }]
 }
 ```
 
 - **A try** is a call of `gh pr create`, or of a tool of an MCP server that makes a pull request: T3 Code's or GitHub's. A copy of a call in a fork is not another one. Newest first.
 - **`outcome`** goes by what the agent was told: `made` with the address of a pull request, `failed` with an error or when there was one already, else `unknown`. It is `unknown` too when another `gh` may have printed the address. GitHub is not asked.
 - **`skills`** of a try are those its session used up to then, the first one first. The list of the whole answer says before how many of the `made` ones each was used.
-- **`session`** is only a number: 1 is the agent's session with the latest try. No address, title, command, folder or ID of a session is in `tries`.
+- **`session`** is only a number: 1 is the agent's session with the latest try. No address, title, command, folder or ID of a session is in the answer. So there is no `unread` as in `uses`: a log that could not be read shows in `why` of its agent.
 - **A number may be too low**: a script can hide a call, and a log that the agent deleted tells nothing. A log of Codex that does not note finished calls, as older versions wrote, has none.
 - `counted` is null as in `uses`, and then nothing was read. `--agent` with any other agent is `WrongUse`.
 

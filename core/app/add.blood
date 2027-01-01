@@ -408,6 +408,13 @@ fn unwritten(who: Vec<agents.Agent>, name: str, text: str) -> Option<str> {
     .None
 }
 
+/// What the header of `text` calls the skill. One without a name gets some name, and is refused for its header.
+fn name_in(text: str) -> str {
+    let yaml = facts.Yaml.new()
+    let name = facts.skill_in("skill", std.bytes.of_str(text), mut yaml).name
+    if name.is_empty() { "skill" } else { name }
+}
+
 /// The text for `new`, from standard input. One that a person would have to type is not waited for.
 fn given_text() -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
     if std.sys.Stdio.is_tty(0) { return "" }

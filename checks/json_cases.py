@@ -1556,6 +1556,7 @@ def add_and_new():
     # When these fail: `unwritten` or `given_text` in the package `app`.
     made = ask(home, "new", "csv", given="\n---\nname: csv\ndescription: About csv.\n---\nÜse cut.  \n\n"); file = home / ".agents/skills/csv/SKILL.md"
     case("new writes the text from standard input as a skill", made["end"] == "Partial" and file.read_text() == "---\nname: csv\ndescription: About csv.\n---\nÜse cut.  \n\n" and oct(file.stat().st_mode & 0o777) == "0o644", made)
+    named = ask(home, "new", given="\n\n---\ndescription: About ini.\nname: \"ini\" # mine\n---\nUse cat.\n"); case("new without a name takes the one in the header, also below an empty line", named["end"] in ("Done", "Partial") and (home / ".agents/skills/ini/SKILL.md").read_text().startswith("---\n"), named); ask(home, "undo")
     no = [ask(home, "new", "tab", given=text) for text in ("", "Use cut.\n", "---\nname: other\ndescription: x\n---\n")] + [ask(home, "new", "Not a name", given="x")]
     case("without a text, a header or the same name in it nothing is made", [a["end"] for a in no] == ["Failed"] * 4 and not (home / ".agents/skills/tab").exists(), no)
     # Claude Code's folder is moved by its variable, and pi's settings name a folder with skills. When these fail: `places_of`, or `in_vain` in the package `app`.

@@ -122,8 +122,8 @@ fn commands() -> Vec<Command> {
             more: "SOURCE is a folder on this Mac, or a git repo: owner/repo, a folder in one as in owner/repo/skills, an address on GitHub or skills.sh, or any https or ssh address. What begins with /, ~ or . is always a folder here, and so is anything else that is there.\nA repo's skills are listed, and with NAME and --preview one of them is shown whole, before you have it. NAME may be its folder there. With NAME alone it is put on this Mac, and ~/${WANTS} says where it is from. Several go in one change, or none does. Your own git asks, with its logins.\nIt takes --trust when no skill of that source is here yet, when the pin is a commit, or when a script in it may hide the code it runs.\nThe copy goes to ~/${SHARED}, or with --here to ${SHARED} of this repo, under the name in its header. An agent that does not look there gets a link.\nNothing that is there already is written over. A folder that is copied stays as it is, and its .git is not copied.", ..write.clone()
         }
         Command {
-            name: "new", words: ["NAME"], options: ["--here", "--preview"], about: "write a new skill, from the text on standard input, where every agent on this Mac has it"
-            more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new NAME\nIt goes where add puts a skill.", ..write.clone()
+            name: "new", words: ["[NAME]"], options: ["--here", "--preview"], about: "write a new skill, from the text on standard input, where every agent on this Mac has it"
+            more: "The text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new\nWithout NAME the skill is called what the header says. It goes where add puts a skill.", ..write.clone()
         }
         Command {
             name: "skill", about: "install or refresh the skill-studio skill so agents can use these commands"

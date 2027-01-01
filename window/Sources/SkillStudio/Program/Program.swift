@@ -238,8 +238,8 @@ nonisolated struct Program: Sendable {
         Command(words: words, patience: time(for: words), ending: [.gracefulShutDown(allowedDurationToNextStep: grace)], isChange: true)
     }
 
-    /// Those that ask a source first wait for the network and for git.
-    private func time(for words: [String]) -> Duration { ["add", "update", "outdated", "find"].contains(words[0]) ? max(patience, .seconds(180)) : patience }
+    /// Those that ask a source first wait for the network and for git, and one that connects an agent for up to three commands of that agent, of a minute each.
+    private func time(for words: [String]) -> Duration { words.starts(with: ["agents", "connect"]) ? max(patience, .seconds(200)) : ["add", "update", "outdated", "find"].contains(words[0]) ? max(patience, .seconds(180)) : patience }
 
     @concurrent
     private func ask<Content: Decodable & Sendable>(_ asked: Command) async throws(Trouble) -> Reply<Content?> {
