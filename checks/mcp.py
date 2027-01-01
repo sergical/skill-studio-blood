@@ -50,7 +50,7 @@ def run(home, env, *args): return json.loads(subprocess.run([PROGRAM, *args, "--
 def what_an_agent_does(base):
     home, env = home_with(base, ("pdf", "notes")); agent = Agent(home, env)
     tools = {t["name"]: t for t in agent.ask("tools/list")["result"]["tools"]}
-    commands = {c["name"] for c in run(home, env, "help")["data"]} - {"help", "version", "mcp"}
+    commands = {c["name"] for c in run(home, env, "help")["data"]} - {"help", "version", "mcp", "open"}
     # When this fails: `as_tools` and `tool_of`.
     case(f"each of the {len(commands)} commands is a tool", set(tools) == commands, set(tools) ^ commands)
     case("a tool that only looks says so", tools["look"]["annotations"]["readOnlyHint"] is True and tools["set"]["annotations"] == {"readOnlyHint": False, "destructiveHint": True}, tools["set"])
