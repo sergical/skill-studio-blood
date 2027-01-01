@@ -9,7 +9,7 @@ Version 0.6 is a new app. Your skills stay where they are, and it reads the hist
 - **The app needs macOS 15.** On macOS 13 and 14, 0.5.7 goes on working.
 - **Agents that are connected** go on working: the server is still `npx -y skill-studio@latest mcp`. Its tools have new names, which agents see by themselves. Change any prompt of yours that names an old tool.
 
-An old command tells you the new one. These are all of them:
+An old command tells you the new one, where there is one:
 
 | 0.5 | 0.6 |
 |---|---|
