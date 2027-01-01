@@ -60,6 +60,10 @@ fn commands() -> Vec<Command> {
             more: "For a git source, share the line it prints to install the same files. Each recipient decides whether to trust them.\nNAME may also be the folder of one copy. With --diff its copies are compared, line by line: - is only in the first, + only in the other.", ..read.clone()
         }
         Command {
+            name: "open", words: ["NAME"], about: "open the SKILL.md of one skill in your editor"
+            more: "That is the app your Mac opens Markdown files with. To choose it, select a .md file in the Finder, then File, Get Info, Open with. NAME may also be the folder of one copy.", ..read.clone()
+        }
+        Command {
             name: "list", words: ["[TEXT]"], options: ["--agent", "--not", "--state", "--problems", "--not-used", "--days", "--source", "--here", "--all-repos", "--sort", "--limit"], about: "every skill agents see from here, with its state, uses and source"
             more: "TEXT is looked for in the name and the description. With --agent only the skills that agent has: it loads them, and they are not off.\nUses are those of the last count. skill-studio uses counts again.", ..read.clone()
         }

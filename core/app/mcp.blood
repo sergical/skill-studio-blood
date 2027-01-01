@@ -68,8 +68,8 @@ fn arguments(c: Command) -> Vec<Argument> {
     out
 }
 
-/// The commands that are tools: all that a person has, but those about the program itself.
-fn as_tools() -> Vec<Command> { commands().filter { c => !c.for_checks && c.name != "help" && c.name != "version" && c.name != "mcp" } }
+/// The commands that are tools: all that a person has, but those about the program itself, and the one that opens an app on their screen.
+fn as_tools() -> Vec<Command> { commands().filter { c => !c.for_checks && c.name != "help" && c.name != "version" && c.name != "mcp" && c.name != "open" } }
 
 /// Whether `a` takes a whole number from 1 up.
 fn is_number(a: Argument) -> bool { a.name == "limit" || a.name == "runs" }

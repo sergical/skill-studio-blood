@@ -448,6 +448,10 @@ from this repo. `--preview` reads the same files without writing anything.
   empty folder, if only the skills could be placed, the result is `Partial` with null `data` and
   `said` names what was written.
 
+## Opening a skill
+
+`open NAME` gives the skill's SKILL.md to the app that the Mac opens Markdown files with, and answers `{ "file": "/Users/me/.agents/skills/notes/SKILL.md" }`. Of a name with several copies it opens none: each of `next` opens one. It is no tool over MCP, since it puts an app on a person's screen.
+
 ## Testing a skill
 
 `eval NAME FOLDER` makes a folder for [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), which

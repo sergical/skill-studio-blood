@@ -1,0 +1,20 @@
+/// Opens a skill's text in the app that the Mac opens Markdown files with.
+namespace app
+
+fn open_skill(r: Run, word: str) -> answer.Answer<answer.Opened> needs { disk.Read, disk.Database, tools.Tools } {
+    let a = look(r.who, r.home, r.folder)
+    let from = sources.read(a.facts, a.agents, r.state)
+    let brought = of_plugins(a, mut from)
+    let all: Vec<str> = if copy_at(a, brought, word) is .Some(at) { [at.clone()] } else { copies_named(a, brought, word) }
+    if all.is_empty() { return missing(a, r.home, [word.clone()]) }
+    if all.len() > 1 {
+        return answer.Answer { next: all.map { at => answer.Next { say: "Open this one", args: ["open", answer.short(r.home, at)] } }, ..answer.refused(.Failed, "There are ${all.len()} copies of ${word}.") }
+    }
+    let file = std.path.join(all[0], "SKILL.md")
+    let said = try {
+        let ran = tools.Tools.run(.Open, [file.clone()], r.home, 20)?
+        if ran.code == 0 { "" } else { ran.err.trim().clone() }
+    } catch { std.sys.IoError { kind, .. } => "${kind}" }
+    if !said.is_empty() { return answer.refused(.Failed, "${answer.short(r.home, file)} could not be opened. ${said}") }
+    answer.done("Opened ${answer.short(r.home, file)}.", answer.Opened { file })
+}

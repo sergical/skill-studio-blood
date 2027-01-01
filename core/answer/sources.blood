@@ -17,6 +17,10 @@ pub struct Exported { folder: str, preview: bool, skills: Vec<Packed>, files: Ve
 @derive(std.Json)
 pub struct Packed { name: str, from: str, files: u64 }
 
+/// The file of the skill that `open` gave to the Mac's app for it.
+@derive(std.Json)
+pub struct Opened { file: str }
+
 /// A folder ready for `claude plugin eval`. `runs` is how often each case runs on a model with the skill, and as often without it, `total` counts all of them, and `commands` start them, one for each model. Nothing has started.
 @derive(std.Json)
 pub struct Evaluation { folder: str, preview: bool, skill: Packed, cases: Vec<str>, models: Vec<str>, runs: u64, total: u64, commands: Vec<str>, files: Vec<str> }

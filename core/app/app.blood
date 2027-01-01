@@ -123,6 +123,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     }
     if name == "list" { return answer.print(list(who, home, folder, asked)?, name, json) }
     if name == "repo" && !asked.writes { return answer.print(list_repos(who, home)?, name, json) }
+    if name == "open" { return answer.print(open_skill(r, asked.words[0]), name, json) }
     if name == "show" && asked.diff { return answer.print(compare(look(who, home, folder), asked.words[0])?, name, json) }
     if name == "show" { return answer.print(show(r, asked.words[0])?, name, json) }
     if name == "limit" && !asked.writes { return answer.print(show_limit(r, asked.words[0]), name, json) }
