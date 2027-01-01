@@ -1709,6 +1709,10 @@ rm "$h/moved/config.toml"; GROK_HOME="$h/moved" r set own off --agent grok | gre
 GROK_HOME="$h/moved" r set own ask >/dev/null || [ $? = 4 ]; grep -q 'grok = "off"' "$h/.agents/wants.toml" && GROK_HOME="$h/moved" r show own | grep -q '^Grok Build: off' || fail "off for Grok Build alone stays when every agent is asked to wait"
 GROK_HOME="$h/moved" r set own ask --agent grok | grep -q '^own is ask for Grok Build\|Grok Build: only when asked' || fail "the off that stayed can be lifted for Grok Build alone"
 unset GROK_HOME
+# What one agent was turned off for and then asked to wait with is as it was chosen. When this fails: `aimed`.
+new_home waits-again; skill .claude/skills/own own; r set own off --agent claude >/dev/null; r set own ask >/dev/null || [ $? = 4 ]; r set own ask --agent claude >/dev/null
+r | grep -q 'Not what you wanted' && fail "a choice just made for Claude Code alone is what the disk has"
+r undo >/dev/null; r redo | grep -q '^Made again' || fail "that choice can be taken back and made again"
 # Off for a repo alone was done while the terminal was the only one. When this fails: `wanted_repos`.
 new_home app-came; no_app; skill work/.agents/skills/pdf pdf; git -C "$h/work" init -q
 printf '[folders."%s"]\ntrusted = true\ndecided_at = 1798585177\n' "$(cd "$h/work" && pwd -P)" > "$h/.grok/trusted_folders.toml"
