@@ -74,7 +74,7 @@ pub fn known(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>) -> Know
 }
 
 /// The setting that keeps a skill in `folders` as it is for agent `i` whatever `switch` writes, or takes out, to make it stand as `to`. `own` says that "only when I ask" has to come from its settings, since the header does not say it. A repo's own setting goes after the person's, and so does in OpenCode a file it reads after the one that
-/// `switch` writes, and a rule for one of its own agents. None keeps Grok Build as it is while its desktop app has the skill, see `app.acting`. Off also stays by a pattern that a person wrote for more than this skill, or by a folder in Grok Build's list. On stays by a path in pi's list, which goes before every name
+/// `switch` writes, and a rule for one of its own agents. None keeps Grok Build as it is while its desktop app has the skill, see `app.by_terminal`. Off also stays by a pattern that a person wrote for more than this skill, or by a folder in Grok Build's list. On stays by a path in pi's list, which goes before every name
 /// there. Of each copy only the first item by which the agent reaches it counts, as in `view.rows_on_disk`.
 pub fn stays_by(f: facts.Facts, a: agents.Agent, i: u64, folders: Vec<str>, to: agents.Want, own: bool) -> Option<facts.Switch> {
     if a.has_app() { return .None }

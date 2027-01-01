@@ -6,8 +6,9 @@ const CHANGES: str = ".agents/skill-studio-blood/changes"
 const USES: str = ".agents/skill-studio-blood/uses"
 const WANTS: str = agents.WANTS
 
-/// What one look at the disk found from one folder, and what was worked out from it. `at` has the number of each skill in `facts` by its folder, and `rows`, for each skill, the row of each agent in `view`.
+/// What one look at the disk found from one folder, and what was worked out from it. `at` has the number of each skill in `facts` by its folder, `rows`, for each skill, the row of each agent in `view`, and `in_app`, for each skill, whether the desktop app of Grok Build reads its folder.
 struct Look {
+    in_app: Vec<bool>
     agents: Vec<agents.Agent>
     facts: facts.Facts
     view: view.View
@@ -55,7 +56,7 @@ fn look_by(who: Vec<agents.Agent>, home: str, move found: facts.Facts, counted: 
     for r in 0..worked.rows.len() {
         if worked.rows[r].entry is .Some(e) && found.entries[e].skill is .Some(k) && rows[k][worked.rows[r].agent] is .None { rows[k][worked.rows[r].agent] = .Some(r) }
     }
-    (Look { agents: who.clone(), facts: found, view: worked, at, rows, counted: counted.map { x => uses.without_hits(x) } }, all)
+    (Look { agents: who.clone(), in_app: facts.in_app(found, who), facts: found, view: worked, at, rows, counted: counted.map { x => uses.without_hits(x) } }, all)
 }
 
 fn day(time: str) -> str {
@@ -281,15 +282,12 @@ fn unknown(a: Look, i: u64, folders: Vec<str>) -> Option<str> {
     .None
 }
 
-/// Agent `i` as it stands to the skill kept in `folders`: Grok Build is its program for the terminal alone where its desktop app reads none of them.
-fn acting(a: Look, i: u64, folders: Vec<str>) -> agents.Agent {
-    let g = a.agents[i].clone()
-    if g.programs.is_empty() || folders.any({ folder => facts.in_app(a.facts, i, g, folder) }) { g } else { g.programs[0].clone() }
-}
+/// Whether agent `i` is Grok Build with both its programs here, and the desktop app reads none of `folders`: then it stands to the skill there as its program for the terminal does, `programs[0]`.
+fn by_terminal(a: Look, i: u64, folders: Vec<str>) -> bool { !a.agents[i].programs.is_empty() && !(folders.any { folder => a.at.lookup_str(folder) is .Some(k) && a.in_app[k] }) }
 
 /// Whether agent `i`'s own settings turn the skill in `folder` off, not its header. Those of Grok Build's program for the terminal do not while its desktop app has the skill too.
 fn off_there(a: Look, i: u64, folder: str) -> bool {
-    !acting(a, i, [folder.clone()]).has_app() && setting_of(a, i, folder) is .Some(w) && w.value == "off"
+    setting_of(a, i, folder) is .Some(w) && w.value == "off" && (!a.agents[i].has_app() || by_terminal(a, i, [folder.clone()]))
 }
 
 /// The setting that decides how agent `i` stands to the skill in `folder`, or `None` when none is about it.
@@ -356,11 +354,12 @@ fn aimed(a: Look, goal: Goal, folder: str, head: Option<agents.Want>) -> Aimed {
     let s = skill_at(a, folder)
     let x = Aimed { folder: folder.clone(), after: if head is .Some(h) { plan.headed(s, h) } else { s }, loads: [], each: [], write: false }
     for i in 0..a.agents.len() {
-        let agent = acting(a, i, folders)
+        // A branch for each, since a row is long and this is asked of every skill: one bound to either would be a copy.
+        let lone = by_terminal(a, i, folders)
         let left = state_of(a, i, folder) is .None || (!goal.switches && off_there(a, i, folder)) || (goal.each[i] is .Some(.Auto | .Ask) && second(a, i, folder, folders))
-        let t: Option<agents.Want> = if goal.each[i] is .Some(to) && !left && plan.can(agent, to, x.after) { .Some(to) } else { .None }
+        let t: Option<agents.Want> = if goal.each[i] is .Some(to) && !left && (if lone { plan.can(a.agents[i].programs[0], to, x.after) } else { plan.can(a.agents[i], to, x.after) }) { .Some(to) } else { .None }
         let hidden = row_of(a, i, folder) is .Some(row) && row.rule is .Some(.Hidden { by }) && folders.contains(by)
-        x.write = x.write || (head is .Some(h) && (if h is .Off { !agent.alone.contains(.Off) && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (hidden && goal.each[i] == .Some(h))) }))
+        x.write = x.write || (head is .Some(h) && (if h is .Off { !(if lone { a.agents[i].programs[0].alone.contains(.Off) } else { a.agents[i].alone.contains(.Off) }) && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (hidden && goal.each[i] == .Some(h))) }))
         x.loads.push(!left)
         x.each.push(t)
     }
