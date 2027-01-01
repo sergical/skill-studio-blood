@@ -468,7 +468,7 @@ runs each test case with the skill and without it. Nothing is started, sent or p
 ```
 
 - `NAME` is an installed skill, or the folder of any skill when it has a `/`. The whole skill is copied but its
-  `evals`, which the agent under test must not see. The cases come from there or from `--cases`, without their `results`.
+  `evals` and the folder of `--cases`, which the agent under test must not see. The cases come from the one or the other, without their `results`.
 - `runs` is for each case, each model and each side. `total` counts both sides, and no graders that ask a model.
 - `commands` has one line for each model. Without `--model` there is one, and `models` is empty.
 - `FOLDER` has to be new, and the limits and refusals are those of [export](#export). There is no history entry, and `undo` is null.

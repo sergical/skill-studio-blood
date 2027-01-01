@@ -44,15 +44,16 @@ fn prepare_eval(r: Run, asked: Asked) -> answer.Answer<answer.Evaluation> needs 
     let wanted = if asked.cases.is_empty() { own.clone() } else { typed_path(r.home, r.folder, asked.cases) }
     if change.nothing(wanted) { return answer.refused(.Failed, if asked.cases.is_empty() { "${name} has no test cases. Make a folder for each in ${answer.short(r.home, own)}, with a prompt.md and a grader in graders/, or name another folder with --cases." } else { "There is no folder ${answer.short(r.home, wanted)}." }) }
     let suite = disk.Read.resolve(wanted)?
+    if suite == folder { return answer.refused(.Failed, "Put the test cases in a folder of their own, apart from what the skill says.") }
     if within(path, folder) || within(path, suite) { return answer.refused(.Failed, "Choose a folder outside the skill and its cases.") }
     let pack = Pack { files: [], total: 0 }
     // The agent under test reads the skill, so what it is graded by stays out of it.
-    let why = collect_pack(mut pack, folder, folder, "skills/${name}", [], own)?
+    let why = collect_pack(mut pack, folder, folder, "skills/${name}", [], [own.clone(), suite.clone()])?
     if !why.is_empty() { return answer.refused(.Failed, why) }
     let invalid = check_packed(pack, 0, name, [name.clone()], r.all)
     if !invalid.is_empty() { return answer.refused(.Failed, invalid) }
     let of_skill = pack.files.len()
-    let wrong = collect_pack(mut pack, suite, suite, "evals", [], std.path.join(suite, "results"))?
+    let wrong = collect_pack(mut pack, suite, suite, "evals", [], [std.path.join(suite, "results")])?
     if !wrong.is_empty() { return answer.refused(.Failed, wrong) }
     let found = cases_in(pack.files)
     if found.is_empty() { return answer.refused(.Failed, "${answer.short(r.home, suite)} has no test case. Each is a folder in it with a prompt.md and a grader in graders/.") }

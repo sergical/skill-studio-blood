@@ -9,8 +9,8 @@ const PACK_FILE: u64 = 16 * 1024 * 1024
 
 /// Follow internal links into plain files so the pack stands alone. A link
 /// cannot bring in git's private files, leave the skill, or revisit a parent.
-/// `but` is a folder in it that stays out, or empty.
-fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str>, but: str) -> str needs { disk.Read, std.sys.Fs } fails { std.sys.IoError } {
+/// The folders `but` in it stay out.
+fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str>, but: Vec<str>) -> str needs { disk.Read, std.sys.Fs } fails { std.sys.IoError } {
     if parents.contains(dir) { return "A link leads back into ${dir}." }
     let chain = parents.clone()
     chain.push(dir.clone())
@@ -19,7 +19,7 @@ fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str
     for e in entries {
         if disk.litter().any({ n => std.text.lower(n) == std.text.lower(e.name) }) { continue }
         let (source, to) = (std.path.join(dir, e.name), std.path.join(into, e.name))
-        if source == but { continue }
+        if but.contains(source) { continue }
         let real = disk.Read.resolve(source) catch { std.sys.IoError { kind, .. } => return "Cannot resolve ${source} (${kind}). Check for a broken link or a loop." }
         if !within(real, root) || std.text.lower(real[root.len()..]).split("/").contains(".git") { return "A link at ${source} leads outside the skill or into .git. Put the file itself there before exporting." }
         let st = disk.Read.stat(real) catch { std.sys.IoError { kind, .. } => return "Cannot read ${source} (${kind}). Check the file or its link target." }
@@ -150,7 +150,7 @@ fn export_pack(r: Run, asked: Asked) -> answer.Answer<answer.Exported> needs { d
         if out.skills.any({ x => x.name == name }) { return answer.refused(.Failed, "${name} was named twice. Give each skill once.") }
         let folder = match copyable<answer.Exported>(r, a, from, name, asked.here)? { .Err(no) => return no, .Ok(x) => x }
         let before = pack.files.len()
-        let why = collect_pack(mut pack, folder, folder, "skills/${name}", [], "")?
+        let why = collect_pack(mut pack, folder, folder, "skills/${name}", [], [])?
         if !why.is_empty() { return answer.refused(.Failed, why) }
         let invalid = check_packed(pack, before, name, names, r.all)
         if !invalid.is_empty() { return answer.refused(.Failed, invalid) }

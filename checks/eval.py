@@ -30,6 +30,10 @@ with tempfile.TemporaryDirectory() as top:
     # Two cases, two models, two times, with and without.
     assert made["cases"] == ["hello", "short/bye"] and made["total"] == 16 and len(made["commands"]) == 2
     assert f"'{home}/my test' --model sonnet --runs 2 " in made["commands"][1]
+    # Cases that lie elsewhere in the skill stay out of it too.
+    (home / "draft/evals").rename(home / "draft/tests")
+    other = ask("eval", "./draft", "other", "--cases", "draft/tests")["data"]
+    assert sorted(other["files"]) == sorted(made["files"]), other
     before = (home / "my test/skills/greet/SKILL.md").stat().st_mtime_ns
     ask(*args, code=1)
     assert (home / "my test/skills/greet/SKILL.md").stat().st_mtime_ns == before
