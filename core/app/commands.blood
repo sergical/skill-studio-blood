@@ -279,7 +279,7 @@ fn read_words(given: Vec<str>) -> Asked {
     }
     let all = commands()
     let name = if out.command == "help" && !out.words.is_empty() { out.words[0].clone() } else { out.command.clone() }
-    if !(all.any { c => c.name == name }) { out.wrong = "There is no command ${name}.${if now_called(name).is_empty() { meant(name, all.map { c => c.name.clone() }) } else { now_called(name) }}"; return out }
+    if !(all.any { c => c.name == name }) { out.wrong = "There is no command ${name}.${if now_called(name).is_empty() { meant(name, all.filter({ c => !c.for_checks }).map { c => c.name.clone() }) } else { now_called(name) }}"; return out }
     if !out.wrong.is_empty() { return out }
     let at = all.find_index { c => c.name == out.command } ?? all.len()
     let c = all[at]
@@ -366,7 +366,7 @@ fn now_called(name: str) -> str {
 fn meant(name: str, all: Vec<str>) -> str {
     let (best, least) = ("", if name.len() < 5 { 2u64 } else { 3u64 })
     for c in all { let n = slips(name, c); if n < least { best = c.clone(); least = n } }
-    if best.is_empty() { "" } else { " Did you mean: skill-studio ${best}?" }
+    if best.is_empty() { "" } else { " Did you mean ${best}?" }
 }
 
 /// How many slips make `b` of `a`: a letter too many, too few or wrong, or two that changed places.
