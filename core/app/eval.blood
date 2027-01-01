@@ -39,9 +39,13 @@ fn prepare_eval(r: Run, asked: Asked) -> answer.Answer<answer.Evaluation> needs 
         let yaml = facts.Yaml.new()
         name = facts.skill_in(folder, header.view_of(), mut yaml).name.clone()
         if !is_name(name) { return answer.refused(.Failed, "Give ${folder}/SKILL.md a name in its header, with lowercase letters, digits and single hyphens.") }
-        // One that is installed is held to the same by its path as by its name, by the records for where it lies: it may be in any repo.
-        let there = look(r.who, r.home, folder)
-        if not_to_copy<answer.Evaluation>(r, there, sources.read(there.facts, there.agents, r.state).of_skill(folder, ""), name) is .Some(no) { return no }
+        // One that is installed is held to the same by its path as by its name, by the records for where it lies. Outside git those are found only from the folder that has .agents/skills/NAME, or its like.
+        let above = folder.clone()
+        for _ in 0..3 { above = std.path.parent(above) ?? "/" }
+        for at in [folder.clone(), above] {
+            let there = look(r.who, r.home, at)
+            if not_to_copy<answer.Evaluation>(r, there, sources.read(there.facts, there.agents, r.state).of_skill(folder, ""), name) is .Some(no) { return no }
+        }
     }
     let own = std.path.join(folder, "evals")
     let wanted = if asked.cases.is_empty() { own.clone() } else { typed_path(r.home, r.folder, asked.cases) }
