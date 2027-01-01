@@ -200,7 +200,19 @@ fn rows_on_disk(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>)
     for i in 0..app.len() { if !met.contains(i) { rows.push(Row { rule: .Some(of_both(.None, app[i].rule)), ..app[i].clone() }) } }
 }
 
-/// The same for one program of it, whose row is `a`.
+/// The names by which the settings of program `p` of agent `i` know the copies in `folders` that it starts by itself or when asked.
+pub fn names_on(f: facts.Facts, i: u64, p: agents.Agent, folders: Vec<str>) -> Vec<str> {
+    let (rows, out): (Vec<Row>, Vec<str>) = ([], [])
+    program_rows(f, i, p, mut rows)
+    for r in rows {
+        let (.Some(at), .Some(rule)) = (r.entry, r.rule.clone()) else { continue }
+        let .Some(k) = f.entries[at].skill else { continue }
+        if folders.contains(f.skills[k].folder) && state(rule) is .Some(.Auto | .Ask) && !out.contains(f.names[i][at]) { out.push(f.names[i][at].clone()) }
+    }
+    out
+}
+
+/// What `rows_on_disk` adds, for one program of an agent, whose row is `a`.
 fn program_rows(f: facts.Facts, agent: u64, a: agents.Agent, mut rows: Vec<Row>) {
     let first: Map<str, str> = Map.new()
     let met: Vec<u64> = []

@@ -75,9 +75,8 @@ fn cannot(a: Look, i: u64, name: str, folder: str, folders: Vec<str>, to: agents
     if to is .Off {
         let next: Vec<answer.Next> = []
         // The setting of the program for the terminal is no choice of this program's, since the agent is not off by it. Whoever uses that one alone writes it, and `show` says so then.
-        let has = plan.known(a.facts, agent, i, folders)
-        let on = has.names.filter { n => !(has.now.any { w => w.value == "off" && w.means is .Name { pattern } && pattern == n }) }
-        if !agent.programs.is_empty() && !on.is_empty() { next.push(answer.Next { say: "If you use only the one for the terminal, turn it off there: add ${std.text.join(on.map { n => keys.quoted(n) }, " and ")} to disabled under [skills] in ${answer.short(a.facts.home, agent.programs[0].switch_file)}", args: [] }) }
+        let on = if agent.programs.is_empty() { Vec<str>.new() } else { view.names_on(a.facts, i, agent.programs[0], folders) }
+        if !on.is_empty() { next.push(answer.Next { say: "If you use only the one for the terminal, turn it off there: add ${std.text.join(on.map { n => keys.quoted(n) }, " and ")} to disabled under [skills] in ${answer.short(a.facts.home, agent.programs[0].switch_file)}", args: [] }) }
         next.append_move([set_all("Off for every agent", name, .Off), set_all("To keep it for when you ask, in every agent", name, .Ask)])
         return No { why: "The desktop app of ${agent.name} has no setting that turns one skill off${if agent.programs.is_empty() { "" } else { " and ignores that of the program for the terminal, so there ${name} would stay on" }}. Only two lines in the skill's own header hide it there, and other agents obey them too, so ${name} cannot be off for ${agent.name} alone.", next }
     }
