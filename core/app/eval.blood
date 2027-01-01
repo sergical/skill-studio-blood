@@ -39,8 +39,9 @@ fn prepare_eval(r: Run, asked: Asked) -> answer.Answer<answer.Evaluation> needs 
         let yaml = facts.Yaml.new()
         name = facts.skill_in(folder, header.view_of(), mut yaml).name.clone()
         if !is_name(name) { return answer.refused(.Failed, "Give ${folder}/SKILL.md a name in its header, with lowercase letters, digits and single hyphens.") }
-        // One that is installed is held to the same by its path as by its name.
-        if not_to_copy<answer.Evaluation>(r, a, from.of_skill(folder, ""), name) is .Some(no) { return no }
+        // One that is installed is held to the same by its path as by its name, by the records for where it lies: it may be in any repo.
+        let there = look(r.who, r.home, folder)
+        if not_to_copy<answer.Evaluation>(r, there, sources.read(there.facts, there.agents, r.state).of_skill(folder, ""), name) is .Some(no) { return no }
     }
     let own = std.path.join(folder, "evals")
     let wanted = if asked.cases.is_empty() { own.clone() } else { typed_path(r.home, r.folder, asked.cases) }
@@ -61,7 +62,7 @@ fn prepare_eval(r: Run, asked: Asked) -> answer.Answer<answer.Evaluation> needs 
     if found.is_empty() { return answer.refused(.Failed, "${answer.short(r.home, suite)} has no test case. Each is a folder in it with a prompt.md and a grader in graders/.") }
     for dir in found {
         // A case.yaml can hold its graders itself.
-        if !(pack.files.any { f => (f.path == "${dir}/case.yaml" && std.text.from_utf8_lossy(f.bytes.view_of()).split("\n").any({ line => line.starts_with("graders:") })) || (f.path.starts_with("${dir}/graders/") && f.path.ends_with(".md")) }) { return answer.refused(.Failed, "The case ${dir[6..]} has no grader. Say in ${dir}/graders/answer.md what a right answer is.") }
+        if !(pack.files.any { f => (f.path == "${dir}/case.yaml" && std.text.from_utf8_lossy(f.bytes.view_of()).split("\n").any({ line => line.starts_with("graders:") && !line.contains("[]") })) || (f.path.starts_with("${dir}/graders/") && f.path.ends_with(".md")) }) { return answer.refused(.Failed, "The case ${dir[6..]} has no grader. Say in ${dir}/graders/answer.md what a right answer is.") }
     }
     let bytes = std.bytes.Bytes.new()
     bytes.push_str(PLUGIN)
