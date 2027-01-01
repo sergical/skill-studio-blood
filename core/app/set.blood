@@ -141,7 +141,7 @@ fn set(r: Run, id: str, typed: Vec<str>, to: agents.Want, key: str) -> answer.An
     if by.any({ j => who[j].id is .Pi || who[j].has_app() }) { theirs.push("copy") }
     let but = if theirs.is_empty() { "" } else { " unless a repo's own ${std.text.join(theirs, " or ")} still ${if theirs.len() == 1 && theirs[0] == "copy" { "has" } else { "have" }} it," }
     let named = if by.any({ j => who[j].alone.contains(.Off) || !who[j].switch_file.is_empty() }) { " That is your own setting and goes by name: ${if many { "each skill of these names" } else { "a skill called ${called}" }} is off in every folder,${but} and stays off when it is installed again." } else { "" }
-    let header = if i is .None && who.any({ g => g.has_app() }) { " For the desktop app of Grok Build it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
+    let header = if i is .None && who.any({ g => g.has_app() }) && folders.any({ folder => a.at.lookup_str(folder) is .Some(k) && a.in_app[k] }) { " For the desktop app of Grok Build it is two lines in the skill's own header. A reinstall writes over them, and skill-studio apply puts them back." } else { "" }
     let (edits, shown, shared) = match set_edits(r, a, files, typed, to, key, false) { .Err(no) => return no, .Ok(x) => x }
     let was = before(r, a)
     let made = commit_edits(r, id, a, asked, if i is .None { "all" } else { key }, all.map { m => m.name.clone() }, edits, shown, hopes)?

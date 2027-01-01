@@ -88,7 +88,16 @@ pub fn index_in(text: [u8]) -> Option<Index> fails { std.json.Bad } {
     // Some records have the desktop app of Grok Build under this name.
     for s in mut index.seen { if s.agent == "Cursor" { s.agent = "Grok Build" } }
     for u in mut index.unknown { if u.agent == "Cursor" { u.agent = "Grok Build" } }
-    for k in mut index.known { if k.agent == "Cursor" { k.agent = "Grok Build" } }
+    // With both programs known, Grok Build is known while both are.
+    let (app, terminal) = (index.known.filter { k => k.agent == "Cursor" }, index.known.filter { k => k.agent == "Grok Build" })
+    if !app.is_empty() {
+        index.known.retain { k => k.agent != "Cursor" && k.agent != "Grok Build" }
+        if terminal.is_empty() { terminal.push(Known { agent: "Grok Build", since: 0, until: app[app.len() - 1].until }) }
+        for x in app { for y in terminal {
+            let (since, until) = (std.num.max(x.since, y.since), std.num.min(x.until, y.until))
+            if since < until { index.known.push(Known { agent: "Grok Build", since, until }) }
+        } }
+    }
     for p in mut index.places { if p.agent == "Cursor" { p.agent = "Grok Build" } }
     .Some(index)
 }

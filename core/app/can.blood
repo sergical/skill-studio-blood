@@ -29,10 +29,13 @@ fn waits(a: Look, key: str) -> bool { !(a.agents.any { g => g.key == key }) }
 /// The wish for `m` once agent `i`, or every agent for `None`, is asked to stand as `to`.
 fn next_wish(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> wants.Wish {
     // Off for one agent stays when the others are to wait until asked.
-    let .Some(j) = i else { return wants.Wish { all: .Some(to), only: m.wish.only.filter { x => waits(a, x.0) || (to is .Ask && x.1 is .Off && a.agents.any { g => g.key == x.0 && g.alone.contains(.Off) }) }, ..m.wish.clone() } }
+    let .Some(j) = i else { return wants.Wish { all: .Some(to), only: m.wish.only.filter { x => waits(a, x.0) || (to is .Ask && x.1 is .Off && a.agents.find_index({ g => g.key == x.0 }) is .Some(j) && keeps_alone(a, j, m.folders, .Off)) }, ..m.wish.clone() } }
     // What only the shared header can say is no choice of this agent's own: an author's next version may say otherwise, and nothing could hold against that.
-    wants.for_one(m.wish, a.agents[j].key, to, if by_terminal(a, j, m.folders) { a.agents[j].programs[0].alone.contains(to) } else { a.agents[j].alone.contains(to) })
+    wants.for_one(m.wish, a.agents[j].key, to, keeps_alone(a, j, m.folders, to))
 }
+
+/// Whether agent `j` has a setting of its own that keeps the skill in `folders` as `to`.
+fn keeps_alone(a: Look, j: u64, folders: Vec<str>, to: agents.Want) -> bool { if by_terminal(a, j, folders) { a.agents[j].programs[0].alone.contains(to) } else { a.agents[j].alone.contains(to) } }
 
 /// What that asks of the header and of each agent: with every agent asked, one with a choice of its own that stays is asked that.
 fn goal_of(a: Look, m: Meant, i: Option<u64>, to: agents.Want) -> Goal {

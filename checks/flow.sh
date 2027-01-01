@@ -1706,6 +1706,7 @@ r set notes ask | grep -q 'Grok Build: only when asked, only in its desktop app'
 mkdir -p "$h/moved"; skill moved/skills/own own; printf '[skills]\nignore = ["%s"]\n' "$(cd "$h" && pwd -P)/moved/skills/own" > "$h/moved/config.toml"
 GROK_HOME="$h/moved" r set own ask | grep -q 'Another setting still decides' || fail "ask is refused while the terminal, which alone has the skill, ignores it"
 rm "$h/moved/config.toml"; GROK_HOME="$h/moved" r set own off --agent grok | grep -q '^own is off for Grok Build\.' || fail "off for Grok Build alone holds for a skill that its desktop app does not read"
+GROK_HOME="$h/moved" r set own ask >/dev/null || [ $? = 4 ]; grep -q 'grok = "off"' "$h/.agents/wants.toml" && GROK_HOME="$h/moved" r show own | grep -q '^Grok Build: off' || fail "off for Grok Build alone stays when every agent is asked to wait"
 unset GROK_HOME
 # Off for a repo alone was done while the terminal was the only one. When this fails: `wanted_repos`.
 new_home app-came; no_app; skill work/.agents/skills/pdf pdf; git -C "$h/work" init -q
