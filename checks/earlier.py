@@ -71,6 +71,8 @@ with tempfile.TemporaryDirectory() as top:
         case(f"{name}: it stands as taken back", all(told[i]["state"] == "taken-back" and not told[i]["next"] for i in ids), told)
         for _ in ids: done = run(home, "undo")
         case(f"{name}: undo of that leaves all as the earlier app had it", files(home) == after, done)
+        done = run(home, "redo")
+        case(f"{name}: redo takes the newest of them back again", done["end"] == "Done" and sum(c["state"] == "taken-back" for i, c in rows(home).items() if i in ids) == 1 and run(home, "undo")["end"] == "Done" and files(home) == after, done)
         # Something else is there now: that stays, and the history says why.
         edited = next((p for p in (home / ".agents/skills").rglob("SKILL.md")), home / ".agents/skills/delta/SKILL.md")
         edited.parent.mkdir(parents=True, exist_ok=True)

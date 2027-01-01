@@ -105,15 +105,18 @@ fn history_once(r: Run, names: Vec<str>, most: Option<u64>) -> answer.Answer<ans
     let looks: Map<str, facts.Facts> = Map.new()
     let (out, text, hidden): (Vec<answer.Past>, str, u64) = ([], "", 0)
     // Those of the earlier app stand between this program's own by when they were made.
-    let (before, lost) = earlier_changes(r)
+    let known = before_this(r, all)
+    let (before, lost) = (known.all.clone(), known.lost.clone())
     let (a, next_old): (Option<Look>, u64) = (if before.is_empty() { .None } else { .Some(look(r.who, home, home)) }, 0)
     for k in 0..all.len() + 1 {
         let when = if k < all.len() { change.id_in(all[all.len() - 1 - k].name).clone() } else { "" }
         while next_old < before.len() && (k == all.len() || change.id_at(before[next_old].at) > when) {
             let e = before[next_old].clone()
             next_old += 1
-            if (most is .Some(n) && out.len() >= n) || (!names.is_empty() && !names.contains(e.skill)) { continue }
-            let row = earlier_row(r, a ?? { continue }, e, before, all)
+            if most is .Some(n) && out.len() >= n { continue }
+            let .Some(seen) = a else { continue }
+            if !names.is_empty() && !(names_for(seen, e).any { name => names.contains(name) }) { continue }
+            let row = earlier_row(r, seen, e, known)
             if most is .Some(_) || out.len() < SHOWN { text.push(line_of(row, .Is { c: change.new("", home, home, [], []) })) } else { hidden += 1 }
             out.push(row)
         }
