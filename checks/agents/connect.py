@@ -42,6 +42,7 @@ def lost(): return [a for a, (path, text) in FILES.items() if not holds(read(a, 
 case("no agent has it at first", set(states().values()) == {"none"}, states())
 ran = run(program, "agents", "connect", *AGENTS)
 case("each adds it by its own command", ran.returncode == 0 and all(states()[a] == "here" for a in AGENTS), (ran.stdout, ran.stderr, states()))
+case("the answer names the file that each has it in", all(f"~/{path}" in ran.stdout for path, _ in FILES.values()), ran)
 case("the person's other server and settings stay", not lost(), lost())
 case("Claude Code itself reaches the server", "skill-studio" in (told := run("claude", "mcp", "list").stdout) and "Connected" in told, told)
 case("Codex itself has it", str(program) in (told := run("codex", "mcp", "list").stdout), told)
@@ -72,6 +73,7 @@ case("the address for Cursor names this program", json.loads(base64.b64decode(ur
 # A number in a form that this program does not read. The entry has a setting of the person's all the same.
 at = home / FILES["codex"][0]; at.write_text(had := FILES["codex"][1] + f'\n[mcp_servers.skill-studio]\ncommand = "{other}"\nargs = ["mcp"]\nstartup_timeout_sec = 0x1e\n')
 ran = run(program, "agents", "connect", "codex"); case("an entry that cannot be read whole is not replaced", ran.returncode != 0 and "cannot be read" in ran.stderr and at.read_text() == had, ran)
+at = home / FILES["opencode"][0]; at.write_text("{ no"); ran = run(program, "agents", "connect", "opencode"); case("a settings file that cannot be read is named", ran.returncode != 0 and f"~/{FILES['opencode'][0]} cannot be read" in ran.stderr and at.read_text() == "{ no", ran); at.write_text(FILES["opencode"][1])
 # Claude Code that takes its old entry away, and then adds nothing any more.
 at = home / FILES["claude"][0]; at.write_text(json.dumps({"mcpServers": {"skill-studio": {"command": "/bin/echo", "args": ["--token", "s3cret"]}}})); real = (bin_ / "claude").read_text()
 (bin_ / "claude").write_text(real.replace("exec", '[ "$2" = add ] && { echo "No room." >&2; exit 1; }\nexec', 1)); ran = run(program, "agents", "connect", "claude", "--json"); (bin_ / "claude").write_text(real)

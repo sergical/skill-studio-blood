@@ -70,21 +70,22 @@ fn server_in(a: agents.Agent, text: str) -> Result<Option<OurEntry>, bool> {
     .Ok(.None)
 }
 
-/// The entry that agent `a` goes by. An error when its settings cannot be read.
-fn entry_of(a: agents.Agent, home: str) -> Result<Option<OurEntry>, bool> needs { disk.Read } {
+/// The entry that agent `a` goes by, with the file it is in, or the file that cannot be read.
+fn entry_of(a: agents.Agent, home: str) -> Result<Option<(OurEntry, str)>, str> needs { disk.Read } {
     for file in server_files(a, home) {
         let data = std.bytes.Bytes.new()
-        disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { return .Err(true) } }
-        match server_in(a, data.to_str() ?? { return .Err(true) }) {
+        disk.Read.read_into(file, mut data) catch { std.sys.IoError { kind, .. } => if disk.gone(kind) { continue } else { return .Err(file.clone()) } }
+        match server_in(a, data.to_str() ?? { return .Err(file.clone()) }) {
+            .Err(_) => return .Err(file.clone()),
             .Ok(.None) => {}
-            found => return found,
+            .Ok(.Some(e)) => return .Ok(.Some((e, file.clone()))),
         }
     }
     .Ok(.None)
 }
 
 fn served(a: agents.Agent, home: str, own: Vec<str>) -> Served needs { disk.Read } {
-    match entry_of(a, home) { .Err(_) => .Unknown, .Ok(.None) => .Not, .Ok(.Some(e)) => if e.command == own { .Here } else { .Elsewhere } }
+    match entry_of(a, home) { .Err(_) => .Unknown, .Ok(.None) => .Not, .Ok(.Some((e, _))) => if e.command == own { .Here } else { .Elsewhere } }
 }
 
 /// The command of agent `a` that adds the server. Cursor has none, and asks the person itself once it is given this address.
@@ -129,16 +130,15 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
     let hidden = these.filter { a => r.hidden.any { h => h.id == a.id } }
     for a in these {
         if hidden.any({ h => h.id == a.id }) { failed += 1; lines.push("${a.name} was not connected. It is hidden, so nothing is written in its settings."); continue }
-        let file = answer.short(r.home, server_files(a, r.home)[0])
         let was = served(a, r.home, own)
         if was is .Here { done += 1; lines.push("${a.name} is connected already."); continue }
         // An agent writes the entry anew, so what else the person set there would be gone.
-        let old = match entry_of(a, r.home) {
-            .Ok(.Some(e)) => e,
-            .Ok(.None) => OurEntry { command: [], more: [] },
-            .Err(_) => { failed += 1; lines.push("${a.name} was not connected. Its settings in ${file} cannot be read, so it is not known what would be lost."); continue }
+        let (old, file) = match entry_of(a, r.home) {
+            .Ok(.Some(found)) => found,
+            .Ok(.None) => (OurEntry { command: [], more: [] }, ""),
+            .Err(file) => { failed += 1; lines.push("${a.name} was not connected. Its settings in ${answer.short(r.home, file)} cannot be read, so it is not known what would be lost."); continue }
         }
-        if !old.more.is_empty() { failed += 1; lines.push("${a.name} was not connected. Its entry ${SERVER} in ${file} has settings of its own, which would be lost: ${spoken(old.more)}. Give the entry another name, or take it away, and connect again."); continue }
+        if !old.more.is_empty() { failed += 1; lines.push("${a.name} was not connected. Its entry ${SERVER} in ${answer.short(r.home, file)} has settings of its own, which would be lost: ${spoken(old.more)}. Give the entry another name, or take it away, and connect again."); continue }
         let (tool, args) = adding(a, own)
         let typed = "${program_name(tool)} ${std.text.join(args.map { x => disk.typed(x) }, " ")}"
         if r.preview { lines.push("${a.name}: ${if was is .Elsewhere { "its server ${SERVER} starts something else, and would start this program: " } else { "" }}${typed}"); continue }
@@ -152,7 +152,7 @@ fn connect(r: Run, given: Vec<str>) -> answer.Answer<answer.Changed> needs { dis
             continue
         }
         if a.id is .Cursor { done += 1; lines.push("Cursor opens and asks whether to add the server."); continue }
-        if served(a, r.home, own) is .Here { done += 1; lines.push("Connected ${a.name}. It has the tools from its next session on. The entry ${SERVER} is in ${file}.") } else { failed += 1; lines.push("${a.name} says it added the server, but its settings do not have it.") }
+        if entry_of(a, r.home) is .Ok(.Some((e, at))) && e.command == own { done += 1; lines.push("Connected ${a.name}. It has the tools from its next session on. The entry ${SERVER} is in ${answer.short(r.home, at)}.") } else { failed += 1; lines.push("${a.name} says it added the server, but its settings do not have it.") }
     }
     let end: answer.End = if failed == 0 { .Done } else if done == 0 { .Failed } else { .Partial }
     let a = look(r.who, r.home, r.folder)
