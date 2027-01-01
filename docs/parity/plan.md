@@ -303,7 +303,7 @@ has its own public repo until then, so the agent that first puts it there asks y
 release of the Rust app, 0.5.7, which checks for macOS 15 and then reads a new list, and turns parked skills on again, or asks, before
 parking goes. Every later release carries the old list unchanged. The first release here also waits for step 38, `mcp`, which agents that
 were connected in the old app start from npm. [ship-app.md](ship-app.md) has the order.
-The homepage, docs, README and setup prompt describe parking and the MCP server. They must change with the first release, and no step here does it.
+The homepage, docs, README and setup prompt describe parking and the MCP server. They must change with the first release. Drafts, not published: the [README](../launch/readme.md), [coming from 0.5](../launch/coming-from-0.5.md) and [what changes on the website](../launch/website.md).
 
 ### Changes since the Rust comparison on 28 December
 
