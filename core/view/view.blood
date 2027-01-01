@@ -15,7 +15,8 @@ pub enum Rule {
     Hidden { by: str }
     Broken { why: str }
     /// Only a part of the agent loads the skill: some of OpenCode's own agents, or one of the two programs of Grok Build. It picks it by itself, or with `ask` only when asked. `by` names the part, and what keeps the skill from the rest.
-    InSome { by: str, ask: bool }
+    /// `hand` says that a person can start it there.
+    InSome { by: str, ask: bool, hand: bool }
     /// The agent leaves out what the current folder has for it, `until` the person trusts the repo there.
     LeftOut { until: str }
     /// What decides cannot be read.
@@ -142,7 +143,7 @@ pub fn rule_of(f: facts.Facts, agent: u64, a: agents.Agent, s: facts.Skill, at: 
     if loads.len() == each.len() { return rule }
     // Named by the setting that lets the first of them, or else by the one that keeps another from it.
     let by = if loads[0].1 is .Some(_) { loads[0].1.clone() } else { each[each.find_index { x => x.1 is .Some(w) && w.value == "off" } ?? 0].1 }
-    .InSome { by: "only in its own agent${if loads.len() == 1 { "" } else { "s" }} ${std.text.join(loads.map { x => x.0.clone() }, ", ")}${if by is .Some(w) { " (${set_by(f, w, known)})" } else { "" }}", ask: rule is .WhenAsked { .. } }
+    .InSome { by: "only in its own agent${if loads.len() == 1 { "" } else { "s" }} ${std.text.join(loads.map { x => x.0.clone() }, ", ")}${if by is .Some(w) { " (${set_by(f, w, known)})" } else { "" }}", ask: rule is .WhenAsked { .. }, hand: true }
 }
 
 /// How far a skill reaches under `rule`, for which of two goes further.
@@ -153,7 +154,7 @@ fn of_both(terminal: Option<Rule>, app: Option<Rule>) -> Rule {
     let (.Some(t), .Some(d)) = (terminal.clone(), app.clone()) else {
         let rule = terminal.clone() ?? app.clone() ?? Rule.Offered
         if !(state(rule) is .Some(.Auto | .Ask)) { return rule }
-        return .InSome { by: if terminal is .Some(_) { "only in its program for the terminal" } else { "only in its desktop app" }, ask: state(rule) == .Some(.Ask) }
+        return .InSome { by: if terminal is .Some(_) { "only in its program for the terminal" } else { "only in its desktop app" }, ask: state(rule) == .Some(.Ask), hand: !(rule is .AgentOnly { .. }) }
     }
     // What cannot be read is not known, whatever the app does.
     if t is .Unknown { .. } || state(t) == state(d) { return t }
@@ -166,7 +167,7 @@ fn of_both(terminal: Option<Rule>, app: Option<Rule>) -> Rule {
         .LeftOut { until } => "left out ${until}",
         _ => "only when asked",
     }
-    .InSome { by: "only in ${by} (in ${other}: ${why})", ask: most is .WhenAsked { .. } }
+    .InSome { by: "only in ${by} (in ${other}: ${why})", ask: most is .WhenAsked { .. }, hand: !(most is .AgentOnly { .. }) }
 }
 
 /// Agent `a`'s rule for skill `s` by what stands in the skill's own folder, when no setting is about it: always so for a plugin's skill.

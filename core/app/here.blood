@@ -283,8 +283,8 @@ fn wanted_repos(r: Run, choices: wants.Choices, mut files: Vec<File>, mut hopes:
                 if h.kept[j].folder != top { continue }
                 match asks_here(h, m, j, to, to is .Auto) {
                     .Ok(x) => if !stands_by(h, x, to) { want_here(h.a, m, x, to, mut files, mut hopes)? },
-                    // What was asked of every agent was asked of those that can.
-                    .Err(no) => if no is .Kept { never: false, .. } || (!(no is .Stands) && w.only.any({ x => x.0 == key })) { word = to; not.push((j, no)) }
+                    // What was asked of every agent was asked of those that can. Grok Build can turn a repo's own skill off until its desktop app is here too, so that it cannot any more is said.
+                    .Err(no) => if no is .Kept { never: false, .. } || (!(no is .Stands) && w.only.any({ x => x.0 == key })) || (no is .NoSetting && to is .Off && m.own && h.a.agents[j].has_app()) { word = to; not.push((j, no)) }
                 }
             }
             for (j, why) in cannot_here(h.a, m, word, not) { for folder in m.folders { out.left.push(answer.Left { id: .Some(folder.clone()), agent: .Some(h.a.agents[j].key.clone()), why: "In ${repo.folder}: ${why}" }) } }

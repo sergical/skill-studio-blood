@@ -84,7 +84,13 @@ struct Version { reader: u64 }
 /// The index that `text` holds, or none when a trial wrote it.
 pub fn index_in(text: [u8]) -> Option<Index> fails { std.json.Bad } {
     if std.json.decode_bytes<Version>(text)?.reader < FIRST { return .None }
-    .Some(std.json.decode_bytes<Index>(text)?)
+    let index = std.json.decode_bytes<Index>(text)?
+    // Some records have the desktop app of Grok Build under this name.
+    for s in mut index.seen { if s.agent == "Cursor" { s.agent = "Grok Build" } }
+    for u in mut index.unknown { if u.agent == "Cursor" { u.agent = "Grok Build" } }
+    for k in mut index.known { if k.agent == "Cursor" { k.agent = "Grok Build" } }
+    for p in mut index.places { if p.agent == "Cursor" { p.agent = "Grok Build" } }
+    .Some(index)
 }
 
 /// Writes the index. It replaces only the file it is given.
@@ -1109,18 +1115,24 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
         // Without a time, each log and the whole database is read again: by a new reader, or once for a new folder of skills, which a log that was read before can name.
         for i in 0..old.seen.len() { old.seen[i].modified = 0 }
     }
-    let rows = out.places.map { p => agents.Agent { logs: p.logs.clone(), reads: p.reads.clone(), ..who[number_of(p, who)].clone() } }
+    // Each program is a row of its own, since the terminal's sessions cannot use what only the desktop app of Grok Build reads.
+    let rows = out.places.map { p => {
+        let a = who[number_of(p, who)].clone()
+        let id = writer(a, p.logs)
+        agents.Agent { id, logs: p.logs.clone(), reads: p.reads.clone(), ..a.each_program().find({ x => x.id == id }) ?? a }
+    } }
     // A log also tells of a skill in a folder that only an agent reads whose own history is not read.
     let every = rows.clone()
     every.append_move(agents.here(home, Map.new()).filter { a => !is_read(who, a.name) })
-    let roots = who.map { a => roots_of(every.filter { row => row.key == a.key }, every, home) }
     let places = sites(out.places, if old.places.is_empty() { usual } else { old.places.filter { p => p.counted && is_read(who, p.agent) } }, who)
+    let roots: Vec<(agents.Id, Roots)> = []
+    for at in places { if !roots.any({ r => r.0 == at.id }) { roots.push((at.id, roots_of(rows.filter { row => row.id == at.id }, every, home))) } }
     let logs: Vec<Log> = []
     let parents: Map<str, str> = Map.new()
     for j in 0..places.len() {
         let (at, before, known) = (places[j].clone(), logs.len(), lost.len())
         let a = who[at.who].clone()
-        let like = Log { site: j, who: at.who, id: at.id, agent: a.name.clone(), path: "", len: 0, modified: 0, roots: roots[at.who].clone(), folder: "" }
+        let like = Log { site: j, who: at.who, id: at.id, agent: a.name.clone(), path: "", len: 0, modified: 0, roots: roots[roots.find_index({ r => r.0 == at.id }) ?? 0].1.clone(), folder: "" }
         for dir in at.dirs {
             match at.id {
                 .Claude | .Pi | .Codex => logs_in(dir, like, "", mut logs, mut lost),
@@ -1193,7 +1205,7 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
     for s in saved {
         if !here.contains_str("${s.agent}\t${log_name(s.agent, s.path)}") && !s.hits.is_empty() { out.seen.push(s.clone()) }
     }
-    for at in mut places { if who[at.who].id is .OpenCode { at.first = opencode(at.logs, old, now.ns, roots[at.who], at.who, mut out, mut lost) } }
+    for at in mut places { if who[at.who].id is .OpenCode { at.first = opencode(at.logs, old, now.ns, roots[roots.find_index({ r => r.0 == at.id }) ?? 0].1, at.who, mut out, mut lost) } }
     // The uses counted in a database that is gone are kept, as for a log.
     for s in old.seen {
         if s.agent == "OpenCode" && !s.hits.is_empty() && !out.seen.any({ x => x.agent == s.agent && x.path == s.path }) { out.seen.push(s.clone()) }
@@ -1216,7 +1228,7 @@ pub fn refresh(who: Vec<agents.Agent>, home: str, index: Index, now: std.time.Ti
         // While some of its history is closed, a use may be missed, so this count covers nothing.
         // It is kept, since who shows the counts later does not look at the logs.
         if (lost.any { u => u.agents.contains(i) }) && !out.unknown.any({ u => u.agent == who[i].name }) { out.unknown.push(Unknown { agent: who[i].name.clone(), why: LOST_PART, part: true }) }
-        let closed = out.unknown.any({ u => u.agent == who[i].name }) || (!mine.is_empty() && !roots[i].whole)
+        let closed = out.unknown.any({ u => u.agent == who[i].name }) || mine.any({ at => roots.any { r => r.0 == at.id && !r.1.whole } })
         for p in mut out.places { if !closed && p.agent == who[i].name && mine.any({ at => at.logs == p.logs }) { p.counted = true } }
         // An earlier count goes on in this one when nothing can have been deleted between the two, also when no log is left now. It says nothing of a place it did not read: that one is
         // known only by its own logs, and so are the agent's days before them.

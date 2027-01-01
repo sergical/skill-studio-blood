@@ -1157,7 +1157,8 @@ def which_agents_count():
 
     # Before the window had one history switch, a person could have excluded some agents by name.
     choices = half / ".agents/wants.toml"
-    old = '[options]\nhidden_agents = ["grok"]\nagents_without_history = ["grok"]\n'
+    # `cursor` is another name for Grok Build.
+    old = '[options]\nhidden_agents = ["cursor"]\nagents_without_history = ["cursor"]\n'
     choices.write_text(old)
     window = {"SKILL_STUDIO_HISTORY": "ask"}
     first = ask(half, "agents", "settings", more=window)["data"]

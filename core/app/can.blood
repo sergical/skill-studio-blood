@@ -70,7 +70,7 @@ fn cannot(a: Look, i: u64, name: str, folder: str, to: agents.Want) -> No {
     let agent = a.agents[i]
     if to is .Auto && facts.withheld(agent, skill_at(a, folder)) is .Some(x) { return No { why: "${agent.name} never starts ${name} by itself, because ${x.why}. ${x.to_do}", next: [] } }
     if to is .Off {
-        return No { why: "The desktop app of ${agent.name} has no setting that turns one skill off${if agent.programs.is_empty() { "" } else { ", so it would still have ${name} while the terminal does not" }}. Only two lines in the skill's own header hide it there, and other agents obey them too, so ${name} cannot be off for ${agent.name} alone.", next: [set_all("Off for every agent", name, .Off), set_all("To keep it for when you ask, in every agent", name, .Ask)] }
+        return No { why: "The desktop app of ${agent.name} has no setting that turns one skill off${if agent.programs.is_empty() { "" } else { " and ignores that of the program for the terminal, so there ${name} would stay on" }}. Only two lines in the skill's own header hide it there, and other agents obey them too, so ${name} cannot be off for ${agent.name} alone.", next: [set_all("Off for every agent", name, .Off), set_all("To keep it for when you ask, in every agent", name, .Ask)] }
     }
     if to is .Ask && agent.alone.contains(.Ask) {
         return No { why: "user-invocable: false in the SKILL.md of ${name} keeps a person from starting it in ${agent.name}. Only when you ask would leave nobody able to start it there.", next: [set_all("For every agent, which makes that line true", name, .Ask)] }

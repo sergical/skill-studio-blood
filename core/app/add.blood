@@ -171,7 +171,7 @@ fn with_reach(r: Run, a: Look, c: change.Change, move out: answer.Answer<answer.
     }
     out = partly(out, left)
     // Once the skill is there, how each agent stands to it says this.
-    if r.preview { for i in 0..a.agents.len() { if c.hopes.any({ h => h.agent == a.agents[i].key }) && !a.facts.shut[i].is_empty() { out.said = "${out.said.trim_end()}\n${a.agents[i].name} leaves ${if c.about.len() == 1 { "it" } else { "them" }} out ${a.facts.shut[i]}." } } }
+    if r.preview { for i in 0..a.agents.len() { if c.hopes.any({ h => h.agent == a.agents[i].key }) && !a.facts.shut[i].is_empty() { out.said = "${out.said.trim_end()}\n${a.agents[i].called(a.agents[i].each_program()[0])} leaves ${if c.about.len() == 1 { "it" } else { "them" }} out ${a.facts.shut[i]}." } } }
     if base == r.home { let open = unmet(r.home, a)?.names; if c.about.any({ n => open.contains(n) }) { out.next.push(answer.Next { say: "Make ${if c.about.len() == 1 { "it" } else { "them" }} stand as ~/${WANTS} says", args: ["apply"] }) } }
     out
 }

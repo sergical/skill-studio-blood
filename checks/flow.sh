@@ -1695,6 +1695,18 @@ r set pdf off >/dev/null; r show pdf | grep -q '^Grok Build: off' || fail "off f
 r set pdf auto >/dev/null; rmdir "$h/.cursor"; r set pdf off --agent grok-build | grep -q '^pdf is off for Grok Build\.' || fail "without the desktop app Grok Build alone can have pdf off"
 mkdir "$h/.cursor"; r show pdf | grep -q '^Grok Build: on its own, only in its desktop app' || fail "once the desktop app is there, pdf is on in it"
 rm -r "$h/.grok"; mkdir -p "$h/.grok/build-desktop"; r show pdf | grep -q '^Grok Build: on its own;' || fail "the folder that the desktop app makes in ~/.grok is not the program for the terminal"
+r set pdf off >/dev/null; [ ! -e "$h/.grok/config.toml" ] || fail "nothing is written for the program for the terminal where it is not"
+# What the terminal alone goes by, its list of names, of folders and of trusted repos, decides nothing for the desktop app.
+new_home terminal-alone; skill .agents/skills/notes notes; skill src/new new; skill work/.agents/skills/pdf pdf; mkdir "$h/work/.git"
+printf '[skills]\ndisabled = ["pdf"]\nignore = ["~/.agents/skills/notes"]\n' > "$h/.grok/config.toml"
+( cd "$h/work" && HOME="$h" "$bin" set pdf ask >/dev/null && HOME="$h" "$bin" show pdf ) | grep -q '^Grok Build: only when asked, only in its desktop app' || fail "a repo's skill that is off in the terminal alone can be set to ask"
+r set notes ask | grep -q 'Grok Build: only when asked, only in its desktop app' || fail "a skill that the terminal ignores can be set to ask"
+( cd "$h/work" && HOME="$h" "$bin" add "$h/src/new" --here --preview ) | grep -q '^Grok Build (terminal) leaves it out until' || fail "only the program for the terminal waits for trust"
+# Off for a repo alone was done while the terminal was the only one. When this fails: `wanted_repos`.
+new_home app-came; no_app; skill work/.agents/skills/pdf pdf; git -C "$h/work" init -q
+printf '[folders."%s"]\ntrusted = true\ndecided_at = 1798585177\n' "$(cd "$h/work" && pwd -P)" > "$h/.grok/trusted_folders.toml"
+( cd "$h/work" && HOME="$h" "$bin" set pdf off --here --allow-shared ) | grep -q '^  Grok Build: off' || fail "the terminal alone can have a repo's skill off"
+mkdir "$h/.cursor"; r apply | grep -q 'In ~/work: .*Grok Build has no setting' || fail "once the desktop app is there, apply says that it has the skill"
 echo "ok: Grok Build is off only when both its programs are"
 
 # Every writing command stopped at every call that changes the disk, and the commands that follow: see cuts.py. It fails when no stop happens.

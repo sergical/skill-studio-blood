@@ -70,8 +70,8 @@ pub fn read(text: str) -> Choices {
     }
     out.added = added
     out.hidden = .Some(hidden)
-    out.hidden_agents = agents_off
-    out.no_history = no_history
+    out.hidden_agents = agents_off.map { word => agents.key_of(word) }
+    out.no_history = no_history.map { word => agents.key_of(word) }
     let bad: Vec<str> = []
     out.wishes = wishes_in(found, mut bad)
     let folders: Vec<str> = []
@@ -160,7 +160,9 @@ pub const NO_HISTORY: str = "agents_without_history"
 /// The keys that put agent `key` in the list `to` of the file, which holds `text`, or with `off` take it out.
 pub fn listing_agent(text: str, to: str, key: str, off: bool) -> Vec<(keys.Place, Option<str>)> {
     let out: Vec<(keys.Place, Option<str>)> = if text.trim().is_empty() { [(.Toml { at: [], key: "form" }, .Some(FORM))] } else { [] }
-    out.push((.TomlItem { at: ["options"], key: to.clone(), item: key.clone() }, if off { .None } else { .Some("") }))
+    if !off { out.push((.TomlItem { at: ["options"], key: to.clone(), item: key.clone() }, .Some(""))); return out }
+    // Each word there that means this agent.
+    for item in keys.items(text, ["options"], to) ?? [] { if agents.key_of(item) == key { out.push((.TomlItem { at: ["options"], key: to.clone(), item: item.clone() }, .None)) } }
     out
 }
 

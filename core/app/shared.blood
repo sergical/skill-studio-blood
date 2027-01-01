@@ -70,7 +70,7 @@ fn say(rule: view.Rule, home: str) -> str {
         .AgentOnly { by } => "on its own, and not by you (${by})",
         .Hidden { by } => "hidden by ${answer.short(home, by)}",
         .Broken { why } => "broken: ${why}",
-        .InSome { by, ask } => "${if ask { "only when asked" } else { "on its own" }}, ${by}",
+        .InSome { by, ask, hand } => "${if ask { "only when asked" } else if hand { "on its own" } else { "on its own, and not by you" }}, ${by}",
         .LeftOut { until } => "left out ${until}",
         .Unknown { why } => "not known: ${why}",
     }
@@ -281,9 +281,9 @@ fn unknown(a: Look, i: u64, folders: Vec<str>) -> Option<str> {
     .None
 }
 
-/// Whether agent `i`'s own settings turn the skill in `folder` off, not its header.
+/// Whether agent `i`'s own settings turn the skill in `folder` off, not its header. Those of Grok Build's program for the terminal do not where its desktop app is, which has the skill all the same.
 fn off_there(a: Look, i: u64, folder: str) -> bool {
-    setting_of(a, i, folder) is .Some(w) && w.value == "off"
+    !a.agents[i].has_app() && setting_of(a, i, folder) is .Some(w) && w.value == "off"
 }
 
 /// The setting that decides how agent `i` stands to the skill in `folder`, or `None` when none is about it.

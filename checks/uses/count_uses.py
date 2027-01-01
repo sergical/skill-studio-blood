@@ -30,7 +30,7 @@ AGENTS = {
     "OpenCode": dict(reads=[".config/opencode/skills", ".config/opencode/skill", *S(".agents", ".claude")], project=[".opencode/skills", ".opencode/skill", *S(".agents", ".claude")],
                      up=[".opencode/skills", ".opencode/skill", *S(".agents", ".claude")], deep="group", top=True),
     "pi": dict(reads=S(".pi/agent", ".agents"), project=S(".pi", ".agents"), up=S(".agents"), deep="group"),
-    "Grok Build": dict(reads=S(".cursor", ".agents", ".claude", ".codex"), project=S(".cursor", ".agents", ".claude", ".codex"), up=[], deep="no"),
+    "Grok Build": dict(reads=S(".cursor", ".agents", ".claude", ".codex", ".grok"), project=S(".cursor", ".agents", ".claude", ".codex", ".grok"), up=[], deep="all"),
 }
 EVERY = sorted({p for a in AGENTS.values() for p in a["project"]})
 

@@ -321,7 +321,7 @@ fn read_words(given: Vec<str>) -> Asked {
 
 /// The short name of the agent a person calls `word`, or "" when there is none.
 fn agent_key(word: str) -> str {
-    let key = if word == "claude-code" { "claude" } else if word == "grok-build" { "grok" } else { word.clone() }
+    let key = agents.key_of(word)
     if agents.all().any({ a => a.key == key }) { key } else { "" }
 }
 
