@@ -168,7 +168,10 @@ pub fn bare(s: str) -> str { plain(s) ?? s.trim().clone() }
 
 /// `s` in double quotes, as JSON and TOML both read it.
 pub fn quoted(s: str) -> str {
-    "\"${std.text.replace(std.text.replace(s, "\\", "\\\\"), "\"", "\\\"")}\""
+    let out = s.clone()
+    // A name of several lines in a header ends with a line end.
+    for (raw, code) in [("\\", "\\\\"), ("\"", "\\\""), ("\n", "\\n"), ("\r", "\\r"), ("\t", "\\t")] { out = std.text.replace(out, raw, code) }
+    "\"${out}\""
 }
 
 fn wordy(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' }

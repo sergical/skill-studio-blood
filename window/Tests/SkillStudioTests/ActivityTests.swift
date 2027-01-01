@@ -53,6 +53,11 @@ extension LibraryTests {
             #expect(Dictionary(uniqueKeysWithValues: activity.tally.places.map { ($0.id, $0.found) }) == number { _, row in row["repo"] as? String ?? row["folder"] as? String })
         }
 
+        let its = rows.filter { $0["agent"] as? String == "codex" }
+        let sessions = try #require(activity.sessionsByAgent["codex"])
+        #expect(sessions.count == 8 && sessions[0].id == its[0]["session"] as? String)
+        for session in sessions { #expect(Set(session.skills) == Set(its.filter { $0["session"] as? String == session.id }.compactMap { $0["skill"] as? String })) }
+
         activity.lens = .init(agent: "grok")
         #expect(activity.month.days.allSatisfy { $0.words == nil })
         #expect(activity.unheard.map { $0.name } == ["Grok Build"])

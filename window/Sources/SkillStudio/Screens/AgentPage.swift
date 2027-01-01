@@ -41,6 +41,9 @@ struct AgentPage: View {
                     }
                 }
                 section("Used most in the last 30 days") { used }
+                if let sessions = activity.sessionsByAgent[agent.id], !sessions.isEmpty {
+                    section("Last sessions that used a skill") { ForEach(sessions) { SessionRow(session: $0) } }
+                }
                 section("What stops it") {
                     if !needs.isEmpty { rows(needs) } else if home.hasRead, home.trouble == nil {
                         if home.full.contains(agent.id) { quiet("No other problems") } else {
@@ -186,6 +189,22 @@ struct AgentPage: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+}
+
+/// One session of an agent: when it last used a skill, where it was, and which skills.
+private struct SessionRow: View {
+    let session: Uses.Session
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(session.skills.formatted(.list(type: .and))).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(session.place.map { ($0 as NSString).lastPathComponent } ?? "Folder not known").lineLimit(1).foregroundStyle(.secondary)
+            Text(session.at?.formatted(date: .abbreviated, time: .shortened) ?? "").monospacedDigit().foregroundStyle(.secondary).fixedSize()
+        }
+        .frame(height: 26)
+        .help("\(session.skills.formatted(.list(type: .and))), in \(session.place ?? "a folder that is not known")")
+        .accessibilityElement(children: .combine)
     }
 }
 

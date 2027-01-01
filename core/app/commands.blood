@@ -279,7 +279,7 @@ fn read_words(given: Vec<str>) -> Asked {
     }
     let all = commands()
     let name = if out.command == "help" && !out.words.is_empty() { out.words[0].clone() } else { out.command.clone() }
-    if !(all.any { c => c.name == name }) { out.wrong = "There is no command ${name}.${now_called(name)}"; return out }
+    if !(all.any { c => c.name == name }) { out.wrong = "There is no command ${name}.${if now_called(name).is_empty() { meant(name, all.map { c => c.name.clone() }) } else { now_called(name) }}"; return out }
     if !out.wrong.is_empty() { return out }
     let at = all.find_index { c => c.name == out.command } ?? all.len()
     let c = all[at]
@@ -360,6 +360,30 @@ fn now_called(name: str) -> str {
         _ => ""
     }
     if now.is_empty() { "" } else { " Since version 0.6 it is: skill-studio ${now}." }
+}
+
+/// The command of `all` that `name` looks like a slip of, as words, or "".
+fn meant(name: str, all: Vec<str>) -> str {
+    let (best, least) = ("", if name.len() < 5 { 2u64 } else { 3u64 })
+    for c in all { let n = slips(name, c); if n < least { best = c.clone(); least = n } }
+    if best.is_empty() { "" } else { " Did you mean: skill-studio ${best}?" }
+}
+
+/// How many slips make `b` of `a`: a letter too many, too few or wrong, or two that changed places.
+fn slips(a: str, b: str) -> u64 {
+    let rows: Vec<Vec<u64>> = []
+    for i in 0..a.len() + 1 {
+        let row: Vec<u64> = []
+        for j in 0..b.len() + 1 {
+            if i == 0 || j == 0 { row.push(i + j); continue }
+            let same = a.byte(i - 1) == b.byte(j - 1)
+            let n = std.num.min(std.num.min(rows[i - 1][j], row[j - 1]) + 1, rows[i - 1][j - 1] + if same { 0 } else { 1 })
+            if i > 1 && j > 1 && a.byte(i - 1) == b.byte(j - 2) && a.byte(i - 2) == b.byte(j - 1) { n = std.num.min(n, rows[i - 2][j - 2] + 1) }
+            row.push(n)
+        }
+        rows.push(row)
+    }
+    rows[a.len()][b.len()]
 }
 
 /// The short name of the agent a person calls `word`, or "" when there is none.

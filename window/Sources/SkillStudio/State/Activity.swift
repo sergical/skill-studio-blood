@@ -17,6 +17,8 @@ final class Activity {
     private(set) var byAgent: [Agent.ID: String] = [:]
     /// Which skills those were, the most used first.
     private(set) var skillsByAgent: [Agent.ID: [Month.SkillRow]] = [:]
+    /// The last sessions of each that used a skill.
+    private(set) var sessionsByAgent: [Agent.ID: [Uses.Session]] = [:]
     /// Of the chosen day, or of all.
     private(set) var tally = Month.Tally()
     private var counting: Task<Void, Never>?
@@ -56,7 +58,7 @@ final class Activity {
     func clear() {
         counting?.cancel()
         counting = nil
-        (told, trouble, lens, day, whole, byAgent, skillsByAgent) = (nil, nil, .init(), nil, .init(), [:], [:])
+        (told, trouble, lens, day, whole, byAgent, skillsByAgent, sessionsByAgent) = (nil, nil, .init(), nil, .init(), [:], [:], [:])
         group()
     }
 
@@ -101,12 +103,13 @@ final class Activity {
     private func sum() {
         guard let told else { return }
         whole = Month(told, .init()).tally(of: nil)
-        (byAgent, skillsByAgent) = ([:], [:])
+        (byAgent, skillsByAgent, sessionsByAgent) = ([:], [:], [:])
         for agent in told.agents where agent.hasHistory {
             let month = Month(told, .init(agent: agent.id))
             let tally = month.tally(of: nil)
             byAgent[agent.id] = tally.found.formatted() + (month.days.allSatisfy(\.isWhole) ? "" : "+")
             skillsByAgent[agent.id] = tally.skills
+            sessionsByAgent[agent.id] = told.sessions(of: agent.id, 8)
         }
     }
 

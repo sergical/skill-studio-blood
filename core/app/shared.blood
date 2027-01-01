@@ -503,7 +503,7 @@ fn wanted(a: Look, choices: wants.Choices, mut files: Vec<File>, mut hopes: Vec<
         let copies = aims_of(a, goal)
         for i in 0..a.agents.len() {
             let not = copies.filter { c => c.loads[i] && c.each[i] is .None }.map { c => c.folder.clone() }
-            if goal.each[i] is .Some(to) && !not.is_empty() { out.never.push(Unable { agent: a.agents[i].key.clone(), what: cannot(a, i, wishes[x].name, not[0], to).whole(), ids: not }) }
+            if goal.each[i] is .Some(to) && !not.is_empty() { out.never.push(Unable { agent: a.agents[i].key.clone(), what: cannot(a, i, wishes[x].name, not[0], copies.map { c => c.folder.clone() }, to).whole(), ids: not }) }
         }
         if fulfil(a, goal, mut files, mut hopes)? is .Some(why) { out.never.push(why) }
         if pending(files) > before { out.names.push(wishes[x].name.clone()) }

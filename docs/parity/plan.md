@@ -335,7 +335,7 @@ Use temporary homes and local sources. For a refusal, compare the files and the 
 ### What is still missing
 
 On 1 January 2027 each row with "keep" or "merge" in the other documents was held against the program and the window.
-Everything was there but this:
+This is what a person of the earlier app may still look for:
 
 | What | How it stands |
 |---|---|
@@ -343,6 +343,10 @@ Everything was there but this:
 | A signed app that people can download, and the last version of the earlier app that leads to it | Written down in [ship-app.md](ship-app.md), and waits for Sergiy |
 | A note that the repo a skill is from is a fork and behind its original | Left out. Git does not say what a repo was forked from, so each look would have to ask GitHub about every source |
 | A note when an editor saved into a file that a change had put aside | Left out. The file stays in the folder of that change, and nothing is lost |
+| A button that mends a skill on its row in the list | In another place. The row has the warning, and its page and Home have the button |
+| Helper agents that a source ships, in `show SOURCE` | In another place. `add SOURCE` names them before anything is installed |
+| Uses counted anew by `show` and `look` | Left out. Both say from when the last count is, and `uses` counts. The window counts by itself |
+| The first message of a session, in the list of sessions | Left out. What a person wrote to an agent stays in the agent's log. The window lists the last sessions of each agent that used a skill, with the time, the folder and the skills |
 | The keys `j`, `k` and `/` in a list | Left out. Typing in a list of the Mac finds a row by its name. The arrow keys and Cmd-F do the same |
 
 ## 5. Choices made
