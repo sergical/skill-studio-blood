@@ -448,6 +448,27 @@ from this repo. `--preview` reads the same files without writing anything.
   empty folder, if only the skills could be placed, the result is `Partial` with null `data` and
   `said` names what was written.
 
+## Testing a skill
+
+`eval NAME FOLDER` makes a folder for [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals), which
+runs each test case with the skill and without it. Nothing is started, sent or paid for.
+
+```json
+{
+  "folder": "/Users/me/greet-test", "preview": false,
+  "skill": { "name": "greet", "from": "/Users/me/draft", "files": 2 },
+  "cases": ["bye", "hello"], "models": ["opus", "sonnet"], "runs": 3, "total": 24,
+  "commands": ["claude plugin eval /Users/me/greet-test --model opus --runs 3 --ablation with-without --no-publish"],
+  "files": ["skills/greet/SKILL.md", "skills/greet/scripts/hi.sh", "evals/hello/prompt.md", "evals/hello/graders/a.md", ".claude-plugin/plugin.json"]
+}
+```
+
+- `NAME` is an installed skill, or the folder of any skill when it has a `/`. The whole skill is copied but its
+  `evals`, which the agent under test must not see. The cases come from there or from `--cases`, without their `results`.
+- `runs` is for each case, each model and each side. `total` counts both sides, and no graders that ask a model.
+- `commands` has one line for each model. Without `--model` there is one, and `models` is empty.
+- `FOLDER` has to be new, and the limits and refusals are those of [export](#export). There is no history entry, and `undo` is null.
+
 ## Plugins
 
 A source that is a plugin says in `plugin` how it stands for a session that starts in the folder the command was run in:

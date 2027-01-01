@@ -93,7 +93,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     // What lists the skills of a repo, or of skills.sh, changes nothing at all here.
     let of_repo = name == "add" && !asked.writes
     let lists = of_repo && (asked.words.len() < 2 || asked.preview)
-    if !lists && name != "find" && name != "export" { disk.close(std.path.join(home, CHANGES))? }
+    if !lists && name != "find" && name != "export" && name != "eval" { disk.close(std.path.join(home, CHANGES))? }
     // Where every agent looks and keeps its settings, worked out once for the whole run.
     let told: Map<str, str> = Map.new()
     for name in agents.variables() { if std.sys.Env.var(name) is .Some(value) { told.insert(name.clone(), value) } }
@@ -116,6 +116,7 @@ fn run(home: str, folder: str, asked: Asked) -> answer.Printed
     let shell_room = std.sys.Env.var(sources.CLAUDE_ROOM) ?? ""
     let r = Run { who: who.clone(), all: g.all.clone(), hidden: g.hidden, home: home.clone(), folder: folder.clone(), root: std.path.join(home, CHANGES), preview: asked.preview, as_previewed: asked.as_previewed.clone(), allow_shared: asked.allow_shared, json, made: "", state: std.sys.Env.var("XDG_STATE_HOME") ?? "", data: std.sys.Env.var("XDG_DATA_HOME") ?? "", shell_room }
     if name == "export" { return answer.print(export_pack(r, asked)?, name, json) }
+    if name == "eval" { return answer.print(prepare_eval(r, asked)?, name, json) }
     if name == "look" {
         let (a, all) = look_with_uses(who, home, folder)
         return answer.print(summary(a, uses.tally(all), r), name, json)

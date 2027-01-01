@@ -9,7 +9,8 @@ const PACK_FILE: u64 = 16 * 1024 * 1024
 
 /// Follow internal links into plain files so the pack stands alone. A link
 /// cannot bring in git's private files, leave the skill, or revisit a parent.
-fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str>) -> str needs { disk.Read, std.sys.Fs } fails { std.sys.IoError } {
+/// `but` is a folder in it that stays out, or empty.
+fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str>, but: str) -> str needs { disk.Read, std.sys.Fs } fails { std.sys.IoError } {
     if parents.contains(dir) { return "A link leads back into ${dir}." }
     let chain = parents.clone()
     chain.push(dir.clone())
@@ -18,11 +19,12 @@ fn collect_pack(mut pack: Pack, root: str, dir: str, into: str, parents: Vec<str
     for e in entries {
         if disk.litter().any({ n => std.text.lower(n) == std.text.lower(e.name) }) { continue }
         let (source, to) = (std.path.join(dir, e.name), std.path.join(into, e.name))
+        if source == but { continue }
         let real = disk.Read.resolve(source) catch { std.sys.IoError { kind, .. } => return "Cannot resolve ${source} (${kind}). Check for a broken link or a loop." }
         if !within(real, root) || std.text.lower(real[root.len()..]).split("/").contains(".git") { return "A link at ${source} leads outside the skill or into .git. Put the file itself there before exporting." }
         let st = disk.Read.stat(real) catch { std.sys.IoError { kind, .. } => return "Cannot read ${source} (${kind}). Check the file or its link target." }
         if st.kind is .Dir {
-            let why = collect_pack(mut pack, root, real, to, chain)?
+            let why = collect_pack(mut pack, root, real, to, chain, but)?
             if !why.is_empty() { return why }
             continue
         }
@@ -48,7 +50,7 @@ fn pack_target(path: str) -> Result<Option<std.sys.FileId>, str> needs { disk.Re
 
 /// Write privately on the destination disk, then publish the whole folder
 /// when new, or its two entries when the person gave us an empty one.
-fn publish_pack(path: str, was: Option<std.sys.FileId>, pack: Pack) -> Option<answer.Answer<answer.Exported>> needs { disk.Read, disk.Change, std.sys.Fs, std.sys.FsSys, change.Stop } fails { std.sys.IoError } {
+fn publish_pack<T>(path: str, was: Option<std.sys.FileId>, pack: Pack) -> Option<answer.Answer<T>> needs { disk.Read, disk.Change, std.sys.Fs, std.sys.FsSys, change.Stop } fails { std.sys.IoError } {
     let room = disk.scratch(std.path.parent(path) ?? "/")?
     defer { let _ = disk.drop_scratch(room) }
     let stage = std.path.join(room, "pack")
@@ -109,6 +111,25 @@ fn check_packed(pack: Pack, start: u64, name: str, names: Vec<str>, who: Vec<age
     if found { "" } else { "The folder for ${name} has no SKILL.md." }
 }
 
+/// The folder of the installed skill `name` that may be copied out of this Mac's skills, or why not.
+fn copyable<T>(r: Run, a: Look, from: sources.Origins, name: str, here: bool) -> Result<str, answer.Answer<T>> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let entries = a.facts.entries.filter { e => is_called(a, e, name) && of_repo(a, e) == here }
+    if entries.is_empty() {
+        if from.sources.any({ s => s.brings(name) }) { return .Err(answer.refused(.Failed, "${name} comes with a plugin. Choose a separately installed skill.")) }
+        if here { return .Err(answer.refused(.Failed, "This repo has no skill called ${name}. Leave out --here to export a home copy.")) }
+        return .Err(missing(a, r.home, [name.clone()]))
+    }
+    let folder = foremost(a, entries.map { e => behind(a, e) }, name)
+    if here && !change.under(folder, a.facts.root, false) { return .Err(answer.refused(.Failed, "The copy of ${name} that this repo names lies outside it. Choose a skill inside the repo.")) }
+    let of = from.of_skill(folder, "")
+    if of.sources.any({ s => s.reported_source == .Some(true) }) { return .Err(answer.refused(.Failed, "${name} cannot be copied out. ${REPORTED} ${CAUTION}")) }
+    if of.sources.any({ s => s.installer.has_plugins() || s.installer is .ClaudeCode }) { return .Err(answer.refused(.Failed, "${name} comes with an agent or a plugin. Choose a separately installed skill.")) }
+    if !of.uncertain.is_empty() {
+        return .Err(answer.refused(.Failed, "Cannot verify every source of ${name}. Check the installer records before copying it out.\n${std.text.join(of.unread.map { u => closed(u, a.agents, r.home) }, "\n")}"))
+    }
+    .Ok(folder)
+}
+
 fn export_pack(r: Run, asked: Asked) -> answer.Answer<answer.Exported> needs { disk.Read, disk.Database, disk.Change, std.sys.Fs, std.sys.FsSys, change.Stop } fails { std.sys.IoError } {
     let given = typed_path(r.home, r.folder, asked.words[0])
     let parent = std.path.parent(given) ?? { return answer.refused(.Failed, "Choose a new or empty folder inside an existing folder.") }
@@ -127,22 +148,9 @@ fn export_pack(r: Run, asked: Asked) -> answer.Answer<answer.Exported> needs { d
     for name in names {
         if !is_name(name) { return answer.refused(.Failed, "Give each installed skill by name, using lowercase letters, digits and single hyphens.") }
         if out.skills.any({ x => x.name == name }) { return answer.refused(.Failed, "${name} was named twice. Give each skill once.") }
-        let entries = a.facts.entries.filter { e => is_called(a, e, name) && of_repo(a, e) == asked.here }
-        if entries.is_empty() {
-            if from.sources.any({ s => s.brings(name) }) { return answer.refused(.Failed, "${name} comes with a plugin. Choose a separately installed skill.") }
-            if asked.here { return answer.refused(.Failed, "This repo has no skill called ${name}. Leave out --here to export a home copy.") }
-            return missing(a, r.home, [name.clone()])
-        }
-        let folder = foremost(a, entries.map { e => behind(a, e) }, name)
-        if asked.here && !change.under(folder, a.facts.root, false) { return answer.refused(.Failed, "The copy of ${name} that this repo names lies outside it. Choose a skill inside the repo.") }
-        let of = from.of_skill(folder, "")
-        if of.sources.any({ s => s.reported_source == .Some(true) }) { return answer.refused(.Failed, "${name} cannot be exported. ${REPORTED} ${CAUTION}") }
-        if of.sources.any({ s => s.installer.has_plugins() || s.installer is .ClaudeCode }) { return answer.refused(.Failed, "${name} comes with an agent or a plugin. Choose a separately installed skill.") }
-        if !of.uncertain.is_empty() {
-            return answer.refused(.Failed, "Cannot verify every source of ${name}. Check the installer records before exporting.\n${std.text.join(of.unread.map { u => closed(u, a.agents, r.home) }, "\n")}")
-        }
+        let folder = match copyable<answer.Exported>(r, a, from, name, asked.here)? { .Err(no) => return no, .Ok(x) => x }
         let before = pack.files.len()
-        let why = collect_pack(mut pack, folder, folder, "skills/${name}", [])?
+        let why = collect_pack(mut pack, folder, folder, "skills/${name}", [], "")?
         if !why.is_empty() { return answer.refused(.Failed, why) }
         let invalid = check_packed(pack, before, name, names, r.all)
         if !invalid.is_empty() { return answer.refused(.Failed, invalid) }
@@ -154,7 +162,7 @@ fn export_pack(r: Run, asked: Asked) -> answer.Answer<answer.Exported> needs { d
     bytes.push_str(readme)
     pack.files.push(PackFile { path: "README.md", bytes, mode: 0o644u32 })
     out.files = pack.files.map { f => f.path.clone() }
-    if !r.preview && publish_pack(path, was, pack)? is .Some(no) { return no }
+    if !r.preview && publish_pack<answer.Exported>(path, was, pack)? is .Some(no) { return no }
     let lines = out.skills.map { k => "  ${k.name} from ${answer.short(r.home, k.from)} (${plural(k.files, "file")})" }
     answer.done("${if r.preview { "Would export" } else { "Exported" }} ${plural(names.len(), "skill")} and a README to ${answer.short(r.home, path)}.\n${std.text.join(lines, "\n")}\nCheck the files for private information before sharing.", out)
 }

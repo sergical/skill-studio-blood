@@ -71,12 +71,15 @@ fn arguments(c: Command) -> Vec<Argument> {
 /// The commands that are tools: all that a person has, but those about the program itself.
 fn as_tools() -> Vec<Command> { commands().filter { c => !c.for_checks && c.name != "help" && c.name != "version" && c.name != "mcp" } }
 
+/// Whether `a` takes a whole number from 1 up.
+fn is_number(a: Argument) -> bool { a.name == "limit" || a.name == "runs" }
+
 fn quoted(text: str) -> str { std.json.encode(text) }
 
 fn tool_of(c: Command) -> mcp.Tool fails { mcp.Error } {
     let (fields, needed): (Vec<str>, Vec<str>) = ([], [])
     for a in arguments(c) {
-        let kind = if a.flag { "\"type\":\"boolean\"" } else if a.many { "\"type\":\"array\",\"minItems\":1,\"items\":{\"type\":\"string\"}" } else if a.name == "limit" { "\"type\":\"integer\",\"minimum\":1" } else { "\"type\":\"string\"" }
+        let kind = if a.flag { "\"type\":\"boolean\"" } else if a.many { "\"type\":\"array\",\"minItems\":1,\"items\":{\"type\":\"string\"}" } else if is_number(a) { "\"type\":\"integer\",\"minimum\":1" } else { "\"type\":\"string\"" }
         let choices = if a.choices.is_empty() { "" } else { ",\"enum\":[${std.text.join(a.choices.map { x => quoted(x) }, ",")}]" }
         fields.push("${quoted(a.name)}:{${kind}${choices}${if a.about.is_empty() { "" } else { ",\"description\":${quoted(a.about)}" }}}")
         if a.needed { needed.push(quoted(a.name)) }
@@ -96,7 +99,7 @@ fn given_as(a: Argument, v: std.json.Value) -> Option<Vec<str>> {
         .Bool { value } => { if !a.flag { return .None }; if value { out.push(a.option.clone()) } }
         // Of days = 7 there is one reading, though the tool asks for a text.
         .Number { value } => { if a.flag || a.many || !a.choices.is_empty() { return .None }; out.push(value.text.clone()) }
-        .Str { value } => { if a.flag || a.many || a.name == "limit" || (!a.choices.is_empty() && !a.choices.contains(value)) { return .None }; out.push(value.clone()) }
+        .Str { value } => { if a.flag || a.many || is_number(a) || (!a.choices.is_empty() && !a.choices.contains(value)) { return .None }; out.push(value.clone()) }
         .List { items } => {
             if !a.many || items.len() == 0 { return .None }
             for i in 0..items.len() { let .Str { value } = items[i] else { return .None }; out.push(value.clone()) }
@@ -106,7 +109,7 @@ fn given_as(a: Argument, v: std.json.Value) -> Option<Vec<str>> {
     .Some(out)
 }
 
-fn wanted_for(a: Argument) -> str { if a.flag { "true or false" } else if a.many { "a list of one or more texts" } else if a.name == "limit" { "a number" } else if !a.choices.is_empty() { "one of ${std.text.join(a.choices, ", ")}" } else { "a text" } }
+fn wanted_for(a: Argument) -> str { if a.flag { "true or false" } else if a.many { "a list of one or more texts" } else if is_number(a) { "a number" } else if !a.choices.is_empty() { "one of ${std.text.join(a.choices, ", ")}" } else { "a text" } }
 
 /// What a person would type for the tool of command `c` with the arguments `given`, and the text for its standard input. Or why that cannot be.
 fn as_typed(c: Command, given: std.json.Value) -> Result<(Vec<str>, str), str> {

@@ -1,0 +1,76 @@
+/// What a skill adds is told by the same requests with it and without it. `claude plugin eval` runs and scores
+/// those. This makes the folder that it takes, and counts the runs, which cost money, before any starts.
+/// https://code.claude.com/docs/en/plugin-evals#eval-suite-reference
+namespace app
+
+const PLUGIN: str = "{\"name\":\"comparison\"}\n"
+
+/// The cases among the packed files: each folder in evals/ with a prompt.md or a case.yaml. What lies inside a case belongs to it, and mocks/ beside the cases to all of them.
+fn cases_in(files: Vec<PackFile>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in files {
+        let (dir, leaf) = (std.path.parent(f.path) ?? "", std.path.file_name(f.path) ?? "")
+        if (leaf == "prompt.md" || leaf == "case.yaml") && dir.starts_with("evals/") && !dir.starts_with("evals/mocks/") && !out.contains(dir) { out.push(dir.clone()) }
+    }
+    let all = out.clone()
+    out.filter { dir => !(all.any { above => dir != above && within(dir, above) }) }
+}
+
+fn prepare_eval(r: Run, asked: Asked) -> answer.Answer<answer.Evaluation> needs { disk.Read, disk.Database, disk.Change, std.sys.Fs, std.sys.FsSys, change.Stop } fails { std.sys.IoError } {
+    let (word, given) = (asked.words[0].clone(), typed_path(r.home, r.folder, asked.words[1]))
+    let parent = std.path.parent(given) ?? "/"
+    let top = disk.Read.resolve(parent) catch { std.sys.IoError { kind, .. } => return answer.refused(.Failed, "Cannot resolve the parent folder ${parent} (${kind}). Choose a new folder inside an existing one.") }
+    let path = std.path.join(top, std.path.file_name(given) ?? "")
+    if pack_target(path)? != .Ok(.None) { return answer.refused(.Failed, "Choose a new folder. ${path} is there already.") }
+    let a = look(r.who, r.home, if asked.here { r.folder } else { r.home })
+    let from = sources.read(a.facts, a.agents, r.state)
+    if live_pack(r, a, from, given, path) { return answer.refused(.Failed, "Choose a folder outside installed skills and the folders agents read for skills.") }
+    // A word with a slash is a folder, such as a draft that is installed nowhere.
+    let is_folder = word.contains("/") || word.starts_with(".") || word.starts_with("~")
+    let folder = if is_folder {
+        disk.Read.resolve(typed_path(r.home, r.folder, word)) catch { std.sys.IoError { kind, .. } => return answer.refused(.Failed, "Cannot open the skill ${word} (${kind}).") }
+    } else {
+        if !(a.facts.entries.any { e => is_called(a, e, word) }) && !change.nothing(typed_path(r.home, r.folder, "${word}/SKILL.md")) { return answer.refused(.Failed, "No skill called ${word} is installed. For the folder here, write ./${word}.") }
+        match copyable<answer.Evaluation>(r, a, from, word, asked.here)? { .Err(no) => return no, .Ok(x) => x }
+    }
+    let name = word.clone()
+    if is_folder {
+        let header = disk.pack_bytes(std.path.join(folder, "SKILL.md"), PACK_FILE) catch { std.sys.IoError { kind, .. } => return answer.refused(.Failed, "${folder} has no SKILL.md that can be read (${kind}).") }
+        let yaml = facts.Yaml.new()
+        name = facts.skill_in(folder, header.view_of(), mut yaml).name.clone()
+        if !is_name(name) { return answer.refused(.Failed, "Give ${folder}/SKILL.md a name in its header, with lowercase letters, digits and single hyphens.") }
+    }
+    let own = std.path.join(folder, "evals")
+    let wanted = if asked.cases.is_empty() { own.clone() } else { typed_path(r.home, r.folder, asked.cases) }
+    if change.nothing(wanted) { return answer.refused(.Failed, if asked.cases.is_empty() { "${name} has no test cases. Make a folder for each in ${answer.short(r.home, own)}, with a prompt.md and a grader in graders/, or name another folder with --cases." } else { "There is no folder ${answer.short(r.home, wanted)}." }) }
+    let suite = disk.Read.resolve(wanted)?
+    if within(path, folder) || within(path, suite) { return answer.refused(.Failed, "Choose a folder outside the skill and its cases.") }
+    let pack = Pack { files: [], total: 0 }
+    // The agent under test reads the skill, so what it is graded by stays out of it.
+    let why = collect_pack(mut pack, folder, folder, "skills/${name}", [], own)?
+    if !why.is_empty() { return answer.refused(.Failed, why) }
+    let invalid = check_packed(pack, 0, name, [name.clone()], r.all)
+    if !invalid.is_empty() { return answer.refused(.Failed, invalid) }
+    let of_skill = pack.files.len()
+    let wrong = collect_pack(mut pack, suite, suite, "evals", [], std.path.join(suite, "results"))?
+    if !wrong.is_empty() { return answer.refused(.Failed, wrong) }
+    let found = cases_in(pack.files)
+    if found.is_empty() { return answer.refused(.Failed, "${answer.short(r.home, suite)} has no test case. Each is a folder in it with a prompt.md and a grader in graders/.") }
+    for dir in found {
+        // A case.yaml can hold its graders itself.
+        if !(pack.files.any { f => f.path == "${dir}/case.yaml" || (f.path.starts_with("${dir}/graders/") && f.path.ends_with(".md")) }) { return answer.refused(.Failed, "The case ${dir[6..]} has no grader. Say in ${dir}/graders/answer.md what a right answer is.") }
+    }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(PLUGIN)
+    pack.files.push(PackFile { path: ".claude-plugin/plugin.json", bytes, mode: 0o644u32 })
+    if !r.preview && publish_pack<answer.Evaluation>(path, .None, pack)? is .Some(no) { return no }
+    let each: Vec<str> = if asked.models.is_empty() { [""] } else { asked.models.clone() }
+    let out = answer.Evaluation {
+        folder: path.clone(), preview: r.preview, skill: answer.Packed { name: name.clone(), from: folder.clone(), files: of_skill }, cases: found.map { dir => dir[6..].clone() }, models: asked.models.clone(), runs: asked.runs
+        total: found.len() * each.len() * asked.runs * 2
+        commands: each.map { m => "claude plugin eval ${disk.typed(path)}${if m.is_empty() { "" } else { " --model ${disk.typed(m)}" }} --runs ${asked.runs} --ablation with-without --no-publish" }
+        files: pack.files.map { f => f.path.clone() }
+    }
+    let on = if asked.models.is_empty() { "" } else { " on ${std.text.join(asked.models, " and ")}" }
+    answer.done("${if r.preview { "Would prepare" } else { "Prepared" }} a test of ${name} in ${answer.short(r.home, path)}.\n${plural(found.len(), "case")}${on}, each ${plural(asked.runs, "time")} with the skill and ${plural(asked.runs, "time")} without: ${plural(out.total, "run")}. None has started.\nTo start them, run what follows. It uses your Claude account and keeps the report on this Mac. Add --max-cost-usd 5 to stop at a price.\n${std.text.join(out.commands.map { c => "  ${c}" }, "\n")}", out)
+}

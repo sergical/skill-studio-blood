@@ -37,6 +37,9 @@ fn extras() -> Vec<Extra> {
         Extra { name: "--confirm-tree", takes: "HASH", about: "check a shared skill against its Git folder hash and ask in the terminal before installing it" }
         Extra { name: "--trust", takes: "", about: "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs" }
         Extra { name: "--limit", takes: "N", about: "only the first N, for history the newest and those that did not finish" }
+        Extra { name: "--cases", takes: "FOLDER", about: "the folder of test cases, when it is not evals in the skill" }
+        Extra { name: "--model", takes: "MODELS", about: "the models to compare on, with commas between them. Without it, the one that Claude Code is set to" }
+        Extra { name: "--runs", takes: "N", about: "how often each case runs on a model with the skill, and as often without it: 1 to 50, 3 without this" }
         Extra { name: "--as-previewed", takes: "HASH", about: "only while it would still do exactly what the preview told that gave this hash" }
         Extra { name: "--let-go", takes: "", about: "for a change that did not finish: keep what is on the disk, and close it" }
         Extra { name: "--allow-shared", takes: "", about: "allow this command to change settings that Git tracks or could not check" }
@@ -63,6 +66,10 @@ fn commands() -> Vec<Command> {
         Command {
             name: "export", words: ["FOLDER", "NAME..."], options: ["--here", "--preview"], about: "copy installed skills and a README into a new or empty folder"
             more: "Each skill goes in skills/NAME. With --here the copies come from this repo. Check the files for private information before sharing. The folder is yours and has no undo.", ..write.clone()
+        }
+        Command {
+            name: "eval", words: ["NAME", "FOLDER"], options: ["--cases", "--model", "--runs", "--here", "--preview"], about: "prepare a test of what a skill adds, with it and without it, in a new folder. It starts no run and costs nothing"
+            more: "NAME is an installed skill, or the folder of any skill, such as ./draft. Each test case is a folder in its evals with a prompt.md and at least one grader in graders/*.md.\nFOLDER becomes a plugin for claude plugin eval. The answer counts the runs and prints the commands that start them. Those use your Claude account.", ..write.clone()
         }
         Command { name: "sources", about: "where your skills come from: each source with its skills, and those made by hand", ..read.clone() }
         Command {
@@ -164,7 +171,7 @@ fn usage(c: Command) -> str {
 }
 
 /// What was asked for: the command, the words for it, and what was added. `wrong` says what is wrong with it, and is empty when nothing is.
-struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", as_previewed: str = "", allow_reported_source: bool = false, allow_shared: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, preview: bool, json: bool, writes: bool, wrong: str }
+struct Asked { command: str, words: Vec<str>, agent: str, without: str, repo: str, all_repos: bool, state: str, not_used: bool, problems: bool, diff: bool, source: str, sort: str, scope: str, pin: str, from: str, all: bool, newest: bool, original: bool, mine: bool, trust: bool, confirm_tree: str = "", as_previewed: str = "", allow_reported_source: bool = false, allow_shared: bool = false, period: Period, here: bool, limit: Option<u64>, let_go: bool, history: bool, cases: str = "", models: Vec<str> = [], runs: u64 = 3, preview: bool, json: bool, writes: bool, wrong: str }
 
 /// Which days are asked about: `days` of them, 0 for all, up to `until` or today, or from `since` on.
 @derive(Copy)
@@ -237,6 +244,14 @@ fn read_words(given: Vec<str>) -> Asked {
             out.pin = value
         } else if word == "--from" {
             out.from = value
+        } else if word == "--cases" {
+            out.cases = value
+        } else if word == "--model" {
+            out.models = value.split(",").map { m => m.trim().clone() }
+            if out.models.any({ m => m.is_empty() || m.starts_with("-") || m.contains(" ") }) { out.wrong = "--model needs names like opus,sonnet, not ${value}." }
+        } else if word == "--runs" {
+            out.runs = std.num.parse_u64(value) ?? 0
+            if out.runs == 0 || out.runs > 50 { out.wrong = "--runs needs a number from 1 to 50, not ${value}." }
         } else if word == "--limit" {
             let most = std.num.parse_u64(value) ?? 0
             if most == 0 { out.wrong = "--limit needs a number from 1 up, not ${value}." }

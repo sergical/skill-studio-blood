@@ -107,7 +107,7 @@ Accepted, because it is rare:
 | What | Decision | Blood today | Size |
 |---|---|---|---|
 | Read what the words mean (app: Learn) | Keep as one page of text in the app, and in the shipped skill. Write it again: parking and splitting are gone, the three states are new | Missing | S |
-| Evals | Nothing to carry over. A person cannot run an eval in the app; the store page only marks a skill that ships its own. `tools/agent-evals` tests how agents work on the Rust repo. `tools/agent-bench` scores agents doing skill jobs. Use the second to judge the Blood version | - | - |
+| Evals | `eval` prepares one for Claude Code and starts nothing, as the Rust command does since [pull request 1324](https://github.com/sergical/skill-studio/pull/1324). The store page only marks a skill that ships its own. `tools/agent-evals` tests how agents work on the Rust repo. `tools/agent-bench` scores agents doing skill jobs. Use the second to judge the Blood version | - | - |
 | See hooks, MCP servers and instruction files per agent, names only (`extras`) | Keep, late. It changes nothing a person decides about a skill | Missing | M |
 | List the skills a running local MCP server offers (`served-skills`, Settings) | Drop. It reads names from one address the person types, and nothing can be done with them | Missing | - |
 | Let an agent do these jobs (MCP server, 52 tools; `mcp`) | **Ask Sergiy**, below | Missing by design. The plan is one shipped skill that names the commands | M |

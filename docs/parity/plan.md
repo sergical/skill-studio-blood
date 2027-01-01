@@ -32,7 +32,7 @@ Every rule about skills stays in Blood.**
 - The `--global` consent flag, because off by name is now the rule.
 - An editor inside the app (it opens yours), the Learn page (short help beside each word), the `sessions` command.
 - Predicting an agent's skill list, about 4,000 lines. We show the list the agent wrote down.
-- Review dates, evals, skills offered by MCP servers (programs that lend tools to an agent), and the list of hooks and
+- Review dates, skills offered by MCP servers (programs that lend tools to an agent), and the list of hooks and
   MCP servers. None helps to decide anything about a skill.
 - The guess that a session should have used a skill and did not. It was right 63% of the time and found 29 of 66.
 - The check of Node, GitHub and the network at first run. A command that needs a tool says so and names the fix.
@@ -329,7 +329,7 @@ Use temporary homes and local sources. For a refusal, compare the files and the 
 | 21–25 | [A skill of your own under a name that a dotagents source gets](https://github.com/sergical/skill-studio/issues/1200) stays | With dotagents 3.5.0 as the control, which wrote over it, `add`, `update`, `update --all`, `remove` and `apply --here` each kept the skill and its notes, in the home folder and in a repo. No answer offers `dotagents install`, and `update` names the skills that it could write over. It gives no `exclude` line to paste: which names dotagents brings is not to be foretold from here |
 | 21, 24, 37, 38 | [Add](https://github.com/sergical/skill-studio/pull/1313), [take away](https://github.com/sergical/skill-studio/pull/1317) and [export](https://github.com/sergical/skill-studio/pull/1323) several skills or a pack in one call over MCP, with one Undo | Built in step 37: `add SOURCE NAME...`, `remove NAME...` and `export FOLDER NAME...`. `several` in `checks/add_git.py` checks that one Undo takes all that was added away. |
 | 13, 14 | [Which skills ran before a pull request](https://github.com/sergical/skill-studio/pull/1325), and [how often](https://github.com/sergical/skill-studio/pull/1329) | Built as `skill-studio pulls`, from session logs on this Mac alone, without prompts or details of a pull request in the answer: [pulls_cases.py](../../checks/uses/pulls_cases.py). On the owner's own logs of 20 days it found 158 tries, and 123 that made one. Not in it: pushes, which the Rust app added later. |
-| 35 | [Prepare a comparison of a skill offline](https://github.com/sergical/skill-studio/pull/1324) | Not built. Prepare the folder and count the runs without starting an agent. Paid runs need Sergiy's yes. |
+| 35 | [Prepare a comparison of a skill offline](https://github.com/sergical/skill-studio/pull/1324) | Built: `skill-studio eval ./draft FOLDER --model opus,sonnet` makes the folder for `claude plugin eval`, counts the runs and prints the lines that start them. [eval.py](../../checks/eval.py) checks it, and the offline check of Claude Code 2.1.358, `claude plugin validate`, found the skill in it. Otherwise than there, the whole skill is copied and not only the files its text names, so nothing has to be listed by hand, and cases with a `case.yaml` or mocks go along. No run was paid for: that needs Sergiy's yes |
 
 ## 5. Choices made
 
