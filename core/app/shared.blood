@@ -348,7 +348,7 @@ fn second(a: Look, i: u64, folder: str, folders: Vec<str>) -> bool {
 }
 
 /// The same for one copy, with `head` asked of its header. It is written for an agent that goes by it, also of a copy that another copy of the skill hides from that agent. Off is written for the agents
-/// that have no setting for it. Ask is written too beside an agent that is kept off: it then waits once that is lifted.
+/// that have no setting for it. Ask is written too for an agent that is kept off and has no setting for ask: it then waits once that is lifted.
 fn aimed(a: Look, goal: Goal, folder: str, head: Option<agents.Want>) -> Aimed {
     let folders = goal.files.map { file => std.path.parent(file) ?? "" }
     let s = skill_at(a, folder)
@@ -359,7 +359,7 @@ fn aimed(a: Look, goal: Goal, folder: str, head: Option<agents.Want>) -> Aimed {
         let left = state_of(a, i, folder) is .None || (!goal.switches && off_there(a, i, folder)) || (goal.each[i] is .Some(.Auto | .Ask) && second(a, i, folder, folders))
         let t: Option<agents.Want> = if goal.each[i] is .Some(to) && !left && (if lone { plan.can(a.agents[i].programs[0], to, x.after) } else { plan.can(a.agents[i], to, x.after) }) { .Some(to) } else { .None }
         let hidden = row_of(a, i, folder) is .Some(row) && row.rule is .Some(.Hidden { by }) && folders.contains(by)
-        x.write = x.write || (head is .Some(h) && (if h is .Off { !keeps_alone(a, i, folders, .Off) && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (h is .Ask && t is .Some(.Off)) || (hidden && goal.each[i] == .Some(h))) }))
+        x.write = x.write || (head is .Some(h) && (if h is .Off { !keeps_alone(a, i, folders, .Off) && (t is .Some(_) || hidden) } else { !a.agents[i].asks_by_sidecar && (t == .Some(h) || (h is .Ask && t is .Some(.Off) && !plan.can(a.agents[i], .Ask, skill_at(a, folder))) || (hidden && goal.each[i] == .Some(h))) }))
         x.loads.push(!left)
         x.each.push(t)
     }

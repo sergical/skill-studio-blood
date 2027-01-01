@@ -183,6 +183,8 @@ fn back_by(r: Run, a: Look, e: Earlier, b: Before) -> Result<PutBack, str> needs
     if !looked_in(r, a, real) { return .Err("${answer.short(r.home, std.path.parent(folder) ?? "")} is no folder where an agent looks for skills.") }
     let no = moved_on(r, e)?
     if !no.is_empty() { return .Err(no) }
+    let away = goes_astray(r, e, path)
+    if !away.is_empty() { return .Err(away) }
     let .Some(was) = saved_of(e, path)? else { return .Err("What was saved of ${answer.short(r.home, path)} is missing or damaged.") }
     if files { return headers_back(r, a, e, folder, real)? }
     if was.is_empty() { return .Err(SAVED_ONLY) }
@@ -195,6 +197,8 @@ fn back_by(r: Run, a: Look, e: Earlier, b: Before) -> Result<PutBack, str> needs
             let at = disk.firm(link)
             let leads = std.path.normalize(if target.starts_with("/") { target.clone() } else { std.path.join(std.path.parent(at) ?? "", target) })
             if !link.starts_with("/") || at == real || disk.firm(leads) != real || !looked_in(r, a, at) { return .Err("Its record has a link, ${answer.short(r.home, link)}, that would not lead an agent to ${e.skill} now.") }
+            let away = goes_astray(r, e, link)
+            if !away.is_empty() { return .Err(away) }
             if !change.nothing(link) { return .Err("Something else is at ${answer.short(r.home, link)} now.") }
             edits.push(change.put_of(link, .Link { target }))
         }
@@ -206,6 +210,14 @@ fn back_by(r: Run, a: Look, e: Earlier, b: Before) -> Result<PutBack, str> needs
 fn looked_in(r: Run, a: Look, at: str) -> bool needs { disk.Read } {
     let dir = std.path.parent(at) ?? ""
     (a.facts.places.any { p => p.real == dir }) || dir == (std.path.parent(disk.firm(std.path.join(r.home, "${SHARED}/x"))) ?? "")
+}
+
+/// Why what change `e` removed is not put back at `path`, or empty. Nothing is there to tell that it is the same place, so neither it nor a folder on the way from the home folder, or from the one for state, may be a link: where one led then is not recorded.
+fn goes_astray(r: Run, e: Earlier, path: str) -> str needs { disk.Read } {
+    if e.kind != "remove" { return "" }
+    let base = if within(path, r.home) { r.home.clone() } else if !r.state.is_empty() && within(path, r.state) { r.state.clone() } else { "/" }
+    let straight = std.path.normalize("${disk.firm(base)}/${path[base.len()..]}")
+    if disk.firm(std.path.join(path, "x")) == std.path.join(straight, "x") { "" } else { "A link on the way to ${answer.short(r.home, path)} leads to another place, and its record does not say where that led then." }
 }
 
 const ODD: str = "What npx skills had recorded of it cannot be written back line by line."
@@ -220,6 +232,8 @@ fn record_back(r: Run, a: Look, e: Earlier) -> Result<Vec<change.Edit>, str> nee
     if facts.text(before, "source").is_empty() || facts.text(if row is .Object { .. } { row } else { entry }, "skill") != e.skill { return .Err(ODD) }
     if row is .Object { .. } && (facts.text(row, "path") != lock || facts.text(row, "skill") != e.skill) { return .Err("The record that npx skills keeps is in another place now.") }
     let place = keys.Place.Object { at: ["skills"], key: e.skill.clone() }
+    let away = goes_astray(r, e, lock)
+    if !away.is_empty() { return .Err(away) }
     let text = change.text_at(lock)?
     if keys.get(text.clone() ?? "", .Json { at: [], key: "version" }) != .Some("3") { return .Err("${answer.short(r.home, lock)} is missing, or in a form that this program does not write.") }
     let has = if keys.get(text.clone() ?? "", place) is .Some(x) { keys.parsed(x, false) ?? std.json.Value.Null } else { std.json.Value.Null }
@@ -272,7 +286,7 @@ fn plan_back(r: Run, a: Look, e: Earlier, b: PutBack) -> (change.Change, Look) n
     }
     let c = change.new("undo ${e.id}", r.home, r.home, b.edits, hopes)
     c.counted = r.who.map { g => g.key.clone() }
-    c.about.push(e.skill.clone())
+    c.about.append_move(names_for(a, e))
     (c, after)
 }
 

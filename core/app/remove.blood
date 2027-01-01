@@ -397,7 +397,7 @@ fn removal(r: Run, now: Look, words: Vec<str>, here: bool, reader: str) -> Resul
 /// The removal that `redo` of change `c` makes, by `now`, the look from the folder it was made in, or `None` when `c` is no removal: what `remove` would do now with the same words. When that would be something else than it was, it is not made again.
 fn same_removal(r: Run, now: Look, c: change.Change) -> Result<Option<Removal>, answer.Answer<answer.Changed>> needs { disk.Read } fails { std.sys.IoError } {
     let said = std.text.strip_prefix(c.asked, "remove ") ?? ""
-    if said.is_empty() && !c.edits.all({ e => e is .Swap { .. } }) { return .Ok(.None) }
+    if c.asked.starts_with("undo ") || (said.is_empty() && !c.edits.all({ e => e is .Swap { .. } })) { return .Ok(.None) }
     if said.is_empty() { return .Err(because("${c.asked} was made by an earlier version of this program, which chose by other rules what goes", [])) }
     let word = std.text.strip_suffix(said, " --here") ?? said
     let words: Vec<str> = [word.clone()]

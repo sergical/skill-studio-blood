@@ -996,7 +996,7 @@ from this program's own changes. It is offered for a removal, an update, a mende
 
 - what is at the path now has the hash that the record has for after the change (`disk.earlier_hash`), and so has the file beside it for Codex. It is asked once more when the edits are ready, so a file saved meanwhile stays;
 - what was saved has the hash that the record has for before it;
-- the path is the folder of that skill, where an agent looks, and no folder above it is a link that somebody put there since;
+- the path is the folder of that skill, where an agent looks. What was removed is put back only where no link lies on the way, since the record does not say where one led then;
 - the record of `npx skills` is of version 3 and says what it said after the change;
 - the record itself does not mark the change as one that cannot go back, and both histories can be read;
 - no later change of either program for the same skill stands, under the name of its folder or the one in its header.
