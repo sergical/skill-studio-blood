@@ -1,0 +1,250 @@
+/// The changes that the earlier Skill Studio app recorded. Its history is a database with a folder for each change, and both are only read: taking such a change back is a change of this program's own.
+namespace app
+
+/// One change of the earlier app that finished. `kind` and `inverse`, how to take it back, are its words. `saved` is the folder with what was there before, and `reverted` whether that app took it back.
+struct Earlier { id: str, at: i64, kind: str, skill: str, agent: str, project: str, payload: std.json.Value, inverse: std.json.Value, saved: str, reverted: bool }
+
+/// What that app did by itself, and its own undo of a change, which the row of that change tells.
+const NOT_ASKED: str = "'restore', 'quarantine_prune', 'recovery_plan_dropped', 'reconcile_add_link', 'reconcile_remove_stale_link'"
+
+/// Whether `id` is made as that app makes one: 26 digits and capitals.
+fn is_earlier(id: str) -> bool {
+    for i in 0..id.len() { if !((id.byte(i) >= '0' && id.byte(i) <= '9') || (id.byte(i) >= 'A' && id.byte(i) <= 'Z')) { return false } }
+    id.len() == 26
+}
+
+/// The folders where that app can have kept its history: in the folder that `XDG_DATA_HOME` names, and in the usual one.
+fn earlier_places(r: Run) -> Vec<str> needs { disk.Read } {
+    let out: Vec<str> = [std.path.join(r.home, ".local/share/skill-studio/history")]
+    if r.data.starts_with("/") { out.push(std.path.join(r.data, "skill-studio/history")) }
+    if out.len() > 1 && disk.firm(std.path.join(out[0], "x")) == disk.firm(std.path.join(out[1], "x")) { out.truncate(1) }
+    out.filter { dir => !change.nothing(std.path.join(dir, "events.sqlite3")) }
+}
+
+/// Every change of the earlier app, newest first, and the databases that could not be read.
+fn earlier_changes(r: Run) -> (Vec<Earlier>, Vec<str>) needs { disk.Read, disk.Database } {
+    let (out, lost): (Vec<Earlier>, Vec<str>) = ([], [])
+    for dir in earlier_places(r) {
+        let db = std.path.join(dir, "events.sqlite3")
+        let text = disk.Database.query(db, "select id, ts, kind, skill, harness, project_path, payload, inverse, backup_dir, reverted_by from events where status = 'done' and kind not in (${NOT_ASKED})") catch { std.sys.IoError { .. } => { lost.push(db); continue } }
+        if text.trim().is_empty() { continue }
+        let .Some(.List { items }) = keys.parsed(text, false) else { lost.push(db); continue }
+        for i in 0..items.len() {
+            let id = facts.text(items[i], "id")
+            if !is_earlier(id) || out.any({ x => x.id == id }) { continue }
+            let at = try { std.time.parse_rfc3339(facts.text(items[i], "ts"))?.ns } catch { std.Malformed { .. } => 0 }
+            out.push(Earlier {
+                id: id.clone(), at, kind: facts.text(items[i], "kind"), skill: facts.text(items[i], "skill"), agent: if facts.text(items[i], "harness") == "cursor" { "grok" } else { agents.key_of(facts.text(items[i], "harness")) }, project: facts.text(items[i], "project_path")
+                payload: keys.parsed(facts.text(items[i], "payload"), false) ?? std.json.Value.Null, inverse: keys.parsed(facts.text(items[i], "inverse"), false) ?? std.json.Value.Null
+                saved: if facts.text(items[i], "backup_dir") == "backups/${id}" { std.path.join(dir, "backups/${id}") } else { "" }, reverted: !facts.text(items[i], "reverted_by").is_empty()
+            })
+        }
+    }
+    out.sort_by { a, b => if a.at == b.at { std.text.cmp(b.id, a.id) } else { b.at.cmp(a.at) } }
+    (out, lost)
+}
+
+/// Change `e` in the words of this program's commands, or in that app's own where there is no such command.
+fn Earlier.asked(e: Earlier) -> str {
+    let for_one = if e.agent.is_empty() { "" } else { " --agent ${e.agent}" }
+    match e.kind {
+        "install" => "add ${e.skill}"
+        "remove" | "update" => "${e.kind} ${e.skill}"
+        "repair_skill_frontmatter" => "fix ${e.skill}"
+        "invocation_change" => "set ${e.skill} ${match facts.text(e.payload, "policy") { "user-only" => "ask", "model-only" => "agent-only", _ => "auto" }}"
+        "agent_switch_off" | "harness_disable" | "unlink_harness" => "set ${e.skill} off${for_one}"
+        "agent_switch_on" | "harness_enable" | "relink_harness" => "set ${e.skill} auto${for_one}"
+        _ => "${std.text.replace(e.kind, "_", " ")} ${e.skill}"
+    }
+}
+
+/// What takes a change of the earlier app back: the edits, the skill's folder, and the folder it has then, when that is exchanged.
+struct PutBack { edits: Vec<change.Edit>, folder: str, instead: Option<str> }
+
+/// The member `key` of `v`, or `Null`.
+fn member(v: std.json.Value, key: str) -> std.json.Value { if v.get_view(key) is .Some(x) { x.to_owned() } else { std.json.Value.Null } }
+fn nothing_said(v: std.json.Value) -> bool { v is .Null }
+
+/// What was at `path` before change `e`: where it is saved, or empty when nothing was there. `None` when the change did not save it, or what is saved is not what was.
+fn saved_of(e: Earlier, path: str) -> Option<str> needs { disk.Read } fails { std.sys.IoError } {
+    let all = keys.parsed(change.text_at(std.path.join(e.saved, "manifest.json"))? ?? "", false)?
+    let row = member(member(all, "entries"), path)
+    let (rel, hash) = (facts.text(row, "relative_path"), facts.text(row, "fingerprint"))
+    if hash == "absent" { return .Some("") }
+    if rel.is_empty() || rel.contains("/") || rel.starts_with("..") || hash.is_empty() { return .None }
+    let at = std.path.join(e.saved, rel)
+    if disk.earlier_hash(at)? == .Some(hash) { .Some(at) } else { .None }
+}
+/// How many things change `e` saved, or noted as not there.
+fn count_saved(e: Earlier) -> u64 needs { disk.Read } fails { std.sys.IoError } {
+    let .Some(all) = keys.parsed(change.text_at(std.path.join(e.saved, "manifest.json"))? ?? "", false) else { return 0 }
+    if member(all, "entries") is .Object { keys: names, .. } { names.len() } else { 0 }
+}
+
+const SAVED_ONLY: str = "The earlier Skill Studio app made it, and what it saved is not enough to take this back here."
+
+/// Why change `e` is of a kind that is not taken back here, with what does the same where there is such a thing.
+fn other_way(e: Earlier) -> str needs { disk.Read } {
+    let (to, name) = (facts.text(e.payload, "to"), disk.typed(e.skill))
+    let there = to.starts_with("/") && !change.nothing(to)
+    match e.kind {
+        "install" => "The earlier Skill Studio app made it. To take the skill away: skill-studio remove ${name}"
+        "park" if there => "The earlier Skill Studio app put the skill aside. To have it again: skill-studio add ${disk.typed(to)}"
+        "agent_switch_off" | "harness_disable" if !e.agent.is_empty() => "The earlier Skill Studio app made it. To turn the skill on: skill-studio set ${name} auto --agent ${e.agent}"
+        "agent_switch_on" | "harness_enable" if !e.agent.is_empty() => "The earlier Skill Studio app made it. To turn the skill off: skill-studio set ${name} off --agent ${e.agent}"
+        "review_date_change" => "The earlier Skill Studio app made it, and this one keeps no review dates."
+        _ => SAVED_ONLY
+    }
+}
+
+/// What takes change `e` back now, by look `a` from the home folder, or why nothing does. Only when its copy, its path, what was saved and what is there now all agree. `later` are the changes after it that stand, each by its skill and its words.
+fn back_of(r: Run, a: Look, e: Earlier, later: Vec<(str, str)>) -> Result<PutBack, str> needs { disk.Read, disk.Database } {
+    try { back_by(r, a, e, later)? } catch { std.sys.IoError { kind, path } => .Err("${answer.short(r.home, path)}: ${kind}.") }
+}
+fn back_by(r: Run, a: Look, e: Earlier, later: Vec<(str, str)>) -> Result<PutBack, str> needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let files = e.kind == "invocation_change" || e.kind == "repair_skill_frontmatter"
+    if !files && e.kind != "remove" && e.kind != "update" { return .Err(other_way(e)) }
+    if !e.project.is_empty() { return .Err("It was made in the repo ${answer.short(r.home, e.project)} with the earlier Skill Studio app, and only its changes for the whole Mac can be taken back here.") }
+    if later.find({ x => x.0 == e.skill }) is .Some(x) { return .Err("${x.1} came after it, for the same skill.") }
+    let how = e.inverse.clone()
+    let .Object { keys: said, .. } = how else { return .Err(SAVED_ONLY) }
+    let known: Vec<str> = ["op", "path", "pre_fingerprint", "post_fingerprint", "links", "lock_entry", "lock_row_undo", "registry_undo", "secondary_post", "invocation_files", "physical_repair_file"]
+    for i in 0..said.len() { if !known.contains(said[i]) { return .Err("It did more than can be taken back here: its record also has ${std.text.replace(said[i], "_", " ")}.") } }
+    let path = facts.text(how, "path")
+    if facts.text(how, "op") != "restore_backup" || !path.starts_with("/") || std.path.normalize(path) != path { return .Err(SAVED_ONLY) }
+    if e.saved.is_empty() || change.nothing(e.saved) { return .Err("What was there before is no longer saved.") }
+    let folder = if files { std.path.parent(path) ?? "" } else { path.clone() }
+    let real = disk.firm(folder)
+    if (std.path.file_name(folder) ?? "") != e.skill && !(a.at.lookup_str(real) is .Some(k) && facts.name_of(a.facts.skills[k]) == e.skill) { return .Err("Its record names ${answer.short(r.home, path)}, which is not the folder of ${e.skill}.") }
+    if !(a.facts.places.any({ p => p.real == (std.path.parent(real) ?? "") })) && (std.path.parent(real) ?? "") != (std.path.parent(disk.firm(std.path.join(r.home, "${SHARED}/${e.skill}"))) ?? "") { return .Err("${answer.short(r.home, std.path.parent(folder) ?? "")} is no folder where an agent looks for skills.") }
+    let now = disk.earlier_hash(path)?
+    if (now ?? "absent") != facts.text(how, "post_fingerprint") { return .Err(if now is .None { "${answer.short(r.home, path)} is no longer there." } else if e.kind == "remove" { "Something else is at ${answer.short(r.home, path)} now." } else { "${answer.short(r.home, path)} was changed since." }) }
+    let .Some(was) = saved_of(e, path)? else { return .Err("What was saved of ${answer.short(r.home, path)} is missing or damaged.") }
+    if was.is_empty() { return .Err(SAVED_ONLY) }
+    if files && !path.ends_with("/SKILL.md") { return .Err(SAVED_ONLY) }
+    if files { return headers_back(r, a, e, path, was, real)? }
+    if count_saved(e)? != 1 { return .Err("It changed more than one copy of ${e.skill}, and only a change of one can be taken back here.") }
+    if e.kind == "update" && !(a.at.contains_str(real)) { return .Err("No agent looks in ${answer.short(r.home, path)} now.") }
+    let edits: Vec<change.Edit> = [change.put_of(path, .Folder { from: was.clone(), holds: disk.whole(was, disk.litter())? })]
+    if member(how, "links") is .List { items } {
+        for i in 0..items.len() {
+            let (link, target) = (facts.text(items[i], "path"), facts.text(items[i], "target"))
+            let leads = std.path.normalize(if target.starts_with("/") { target.clone() } else { std.path.join(std.path.parent(disk.firm(link)) ?? "", target) })
+            if !link.starts_with("/") || disk.firm(leads) != real { return .Err("Its record has a link that does not lead to ${e.skill}.") }
+            if !change.nothing(link) { return .Err("Something else is at ${answer.short(r.home, link)} now.") }
+            edits.push(change.put_of(link, .Link { target }))
+        }
+    }
+    match record_back(r, a, e)? { .Err(no) => return .Err(no), .Ok(more) => edits.append_cloned(more) }
+    .Ok(PutBack { edits, folder: real, instead: if e.kind == "update" { .Some(was) } else { .None } })
+}
+
+const ODD: str = "What npx skills had recorded of it cannot be written back line by line."
+
+/// The edit that gives `npx skills` its record of the skill back as it was before change `e`, when that had one.
+fn record_back(r: Run, a: Look, e: Earlier) -> Result<Vec<change.Edit>, str> needs { disk.Read } fails { std.sys.IoError } {
+    let (row, entry) = (member(e.inverse, "lock_row_undo"), member(e.inverse, "lock_entry"))
+    let lock = if r.state.is_empty() { std.path.join(r.home, ".agents/.skill-lock.json") } else { std.path.join(r.state, "skills/.skill-lock.json") }
+    let (before, after) = if row is .Object { .. } { (member(row, "previous"), member(row, "expected")) } else { (member(entry, "value"), std.json.Value.Null) }
+    if nothing_said(before) && nothing_said(after) { return .Ok([]) }
+    if row is .Object { .. } && (facts.text(row, "path") != lock || facts.text(row, "skill") != e.skill) { return .Err("The record that npx skills keeps is in another place now.") }
+    let place = keys.Place.Object { at: ["skills"], key: e.skill.clone() }
+    let text = change.text_at(lock)?
+    let has = if keys.get(text.clone() ?? "", place) is .Some(x) { keys.parsed(x, false) ?? std.json.Value.Null } else { std.json.Value.Null }
+    if std.json.encode(has) != std.json.encode(after) { return .Err("${answer.short(r.home, lock)} says something else of ${e.skill} since.") }
+    let files: Vec<File> = []
+    // A record that is there is given each of its words back, and one that is not there comes back whole.
+    if after is .Object { keys: names, values } && before is .Object { keys: old, .. } {
+        for i in 0..names.len() { if member(before, names[i]) is .Null { return .Err(ODD) } }
+        for i in 0..old.len() {
+            let (was, has) = (member(before, old[i]), member(after, old[i]))
+            if std.json.encode(was) == std.json.encode(has) { continue }
+            if was is .Object { .. } | .List { .. } | .Null || has is .Object { .. } | .List { .. } { return .Err(ODD) }
+            want(mut files, lock, e.skill, .Json { at: ["skills", e.skill.clone()], key: old[i].clone() }, .Some(std.json.encode(was)))?
+        }
+    } else if nothing_said(after) { want(mut files, lock, e.skill, place, .Some(std.json.encode(before)))? } else { return .Err(ODD) }
+    match edits_of(a, files) { .Err(_) => .Err("${answer.short(r.home, lock)} cannot be written safely."), .Ok(x) => .Ok(x.0.clone()) }
+}
+
+/// The edits that give the file `path` of a skill, and the one beside it for Codex, the lines back that `e` changed. `was` is the saved file and `folder` the skill's.
+fn headers_back(r: Run, a: Look, e: Earlier, path: str, was: str, folder: str) -> Result<PutBack, str> needs { disk.Read } fails { std.sys.IoError } {
+    if !a.at.contains_str(folder) { return .Err("No agent looks in ${answer.short(r.home, folder)} now.") }
+    let (files, gone, all): (Vec<File>, Vec<str>, Vec<(str, str)>) = ([], [], [(path.clone(), was.clone())])
+    if member(e.inverse, "secondary_post") is .List { items } {
+        for i in 0..items.len() {
+            let other = facts.text(items[i], "path")
+            if other != std.path.join(std.path.parent(path) ?? "", facts.SIDECAR) || (disk.earlier_hash(other)? ?? "absent") != facts.text(items[i], "fingerprint") { return .Err("${answer.short(r.home, other)} was changed since.") }
+            let .Some(old) = saved_of(e, other)? else { return .Err("What was saved of ${answer.short(r.home, other)} is missing or damaged.") }
+            all.push((other, old))
+        }
+    }
+    if count_saved(e)? != all.len() { return .Err("Its record is not whole.") }
+    for (at, old) in all {
+        let file = std.path.join(folder, if at == path { "SKILL.md" } else { facts.SIDECAR })
+        if old.is_empty() { gone.push(file); continue }
+        let (now, then) = (change.text_at(file)? ?? "", change.text_at(old)? ?? "")
+        let places: Vec<keys.Place> = if at != path { [keys.Place.Yaml { under: "policy", key: "allow_implicit_invocation" }] } else if e.kind == "invocation_change" { [plan.ask_key(), facts.hand_key()] } else { [keys.Place.Head] }
+        for p in places { if keys.get(now, p) != keys.get(then, p) { want(mut files, file, e.skill, p, keys.get(then, p))?; now = keys.set(now, p, keys.get(then, p)) ?? now } }
+        if now != then { return .Err("${answer.short(r.home, file)} cannot be given its old lines one by one.") }
+    }
+    let edits = match edits_of(a, files) { .Err(no) => return .Err(no), .Ok(x) => x.0.clone() }
+    edits.append_move(change.swaps_of(gone))
+    .Ok(PutBack { edits, folder: folder.clone(), instead: .None })
+}
+
+/// The changes of both programs after `e` that stand, each by its skill and its words.
+fn later_than(e: Earlier, all: Vec<Earlier>, ours: Vec<change.Entry>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for x in all { if x.at > e.at && x.id != e.id && !x.reverted && given_back(ours, x.id) is .None { out.push((x.skill.clone(), x.asked())) } }
+    let when = change.id_at(e.at)
+    for x in ours { if change.id_in(x.name) > when && (x.settled().is_empty() || x.open()) && x.kept is .Is { c } { for name in c.about { out.push((name.clone(), c.asked.clone())) } } }
+    out
+}
+/// The change of this program that took change `id` of the earlier app back, and stands.
+fn given_back(ours: Vec<change.Entry>, id: str) -> Option<str> {
+    let x = ours.find { x => x.settled().is_empty() && x.kept is .Is { c } && c.asked == "undo ${id}" }?
+    .Some(change.id_in(x.name).clone())
+}
+
+/// The change of `undo ID` for change `e` of the earlier app, and the look at the disk with it made.
+fn plan_back(r: Run, a: Look, e: Earlier, b: PutBack) -> (change.Change, Look) needs { disk.Read, disk.Database } fails { std.sys.IoError } {
+    let places: Vec<(str, str)> = if b.instead is .Some(from) { [(b.folder.clone(), from.clone())] } else { [] }
+    let texts = texts_with(b.edits)?
+    let after = provide { Instead(places), Over(texts) } { look(r.who, r.home, r.home) }
+    let hopes: Vec<change.Hope> = []
+    for i in 0..a.agents.len() {
+        if state_of(a, i, b.folder) is .Some(_) && state_of(after, i, b.folder) is .Some(_) { hopes.push(change.Hope { agent: a.agents[i].key.clone(), folder: b.folder.clone(), named: name_at(a, b.folder), want: .None, vias: [], spelled: [], repo: "", line: "" }) }
+    }
+    let c = change.new("undo ${e.id}", r.home, r.home, b.edits, hopes)
+    c.counted = r.who.map { g => g.key.clone() }
+    c.about.push(e.skill.clone())
+    (c, after)
+}
+
+/// `undo ID` for a change of the earlier app: a change `id` of this program, which its own undo takes back. Nothing of the earlier app's history is written.
+fn undo_earlier(r: Run, id: str, old: str) -> answer.Answer<answer.Changed> needs { disk.Read, disk.Database, disk.Change, change.Stop } fails { std.sys.IoError } {
+    let (all, lost) = earlier_changes(r)
+    let .Some(e) = all.find { x => x.id == old } else { return if lost.is_empty() { no_change(old) } else { answer.refused(.Failed, "Nothing was changed, because ${answer.short(r.home, lost[0])} cannot be read.") } }
+    let (ours, seen) = (change.entries(r.root)?, look(r.who, r.home, r.folder))
+    if e.reverted || given_back(ours, old) is .Some(_) { return answer.done("Taken back already: ${e.asked()} (change ${old}).", unchanged(seen, [])) }
+    let a = look(r.who, r.home, r.home)
+    if barred(hiding(a.facts.unread), r.home) is .Some(no) { return no }
+    let b = match back_of(r, a, e, later_than(e, all, ours)) { .Err(why) => return answer.refused(.Failed, "Nothing was changed. ${why}"), .Ok(b) => b }
+    let (c, after) = plan_back(r, a, e, b)?
+    let vain = in_vain(a, after, c)
+    if !vain.is_empty() { return because(vain, []) }
+    let was = before(r, seen)
+    let no = begun(r, id, c)?
+    if !no.ok() { return answer.refused(.Failed, trouble(no, r.home)) }
+    if r.preview { return answer.done("undo would take back: ${e.asked()} (change ${old}), made with the earlier Skill Studio app. Nothing was changed.\n${listed(c.edits.map { x => answer.short(r.home, change.path_of(x)) }).trim_end()}${also_hidden(r, c)}", unchanged(seen, [])) }
+    change.keep(r.root, id, .Make)?
+    let now = look(r.who, r.home, r.folder)
+    answer.Answer { undo: .Some(id.clone()), next: [take_back(id)], ..answer.done("Took back: ${e.asked()} (change ${old}), made with the earlier Skill Studio app.\n${standing(now, [b.folder.clone()])}", changed(was, now, [b.folder.clone()])) }
+}
+
+/// The row of change `e` in the history.
+fn earlier_row(r: Run, a: Look, e: Earlier, all: Vec<Earlier>, ours: Vec<change.Entry>) -> answer.Past needs { disk.Read, disk.Database, std.sys.Clock } {
+    let back = e.reverted || given_back(ours, e.id) is .Some(_)
+    let why = if back { "" } else if back_of(r, a, e, later_than(e, all, ours)) is .Err(no) { no.clone() } else { "" }
+    answer.Past { id: e.id.clone(), at: try { .Some(local_time(e.at)?) } catch { std.sys.IoError { .. } => .None }, asked: .Some(e.asked()), skills: [e.skill.clone()], agents: if e.agent.is_empty() { [] } else { [e.agent.clone()] }, state: if back { .TakenBack } else { .InEffect }, why: if why.is_empty() { .None } else { .Some(why.clone()) }, next: if back || !why.is_empty() { [] } else { [take_back(e.id)] } }
+}

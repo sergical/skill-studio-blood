@@ -17,7 +17,8 @@ fn unwelcome(all: Run, c: change.Change) -> Result<Option<Removal>, answer.Answe
     let x = match same_removal(r, a, c)? { .Ok(x) => x, .Err(no) => return .Err(no) }
     if x is .Some(_) { return .Ok(x) }
     if other_own(r, a, c)? is .Some(no) { return .Err(no) }
-    if change.mends(c) {
+    // A change of the earlier app that is taken back can also give a header its old lines: that mends nothing.
+    if change.mends(c) && !c.asked.starts_with("undo ") {
         let .Some(k) = a.at.lookup_str(c.hopes[0].folder) else { return .Err(because("no agent looks in ${answer.short(c.home, c.hopes[0].folder)} now", [])) }
         // Only the agents it is recorded for may lose the skill again when it is stopped halfway.
         return match repair(a, k, c.asked) {

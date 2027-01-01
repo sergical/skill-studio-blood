@@ -96,6 +96,8 @@ nonisolated struct Past: Decodable, Identifiable, Hashable, Sendable {
         case "fix": return Words(title: "Mended the header", skills: skills, place: places())
         case "update": return Words(title: "Updated", skills: skills, place: places())
         case "own": return Words(title: "Kept as your own", skills: skills, place: places())
+        // Only a change of the earlier app is taken back by one of its own.
+        case "undo": return Words(title: "Took back a change of the earlier app", skills: skills)
         case "remove": return Words(title: "Removed", skills: skills, place: places())
         case "apply" where isHere: return Words(title: "Restored", skills: skills, place: repo)
         case "apply": return Words(title: "Put my choices back", skills: skills)

@@ -1,0 +1,150 @@
+{
+ "repair": {
+  "files": {
+   ".agents/skills/beta/SKILL.md": "---\nname: beta\ndescription: |-\n  Does beta: things when asked.\n---\nBeta body\n",
+   ".claude/skills/beta": {
+    "link": "../../.agents/skills/beta"
+   }
+  },
+  "rows": [
+   {
+    "id": "01MB9FWHQH5DVQ5DZJNTQ1Z4KB",
+    "ts": "2027-01-01T20:43:29.416018+00:00",
+    "kind": "repair_skill_frontmatter",
+    "skill": "beta",
+    "harness": null,
+    "scope": "global",
+    "project_path": null,
+    "payload": "{\"deployment_id\":\"dep:v1/global/universal/universal/beta/-/{HOME}%2F.agents%2Fskills%2Fbeta\",\"mode\":\"apply-fix\",\"repair_exchange\":{\"file\":\"{HOME}/.agents/skills/beta/SKILL.md\",\"root\":\"{HOME}/.agents/skills\",\"recovery_file\":\"{HOME}/.agents/skills/.skill-studio-recovery-beta-64e0647a6a1e68bee1824d1e6e2fbd235d004744f43fb84786deb031b0febe4b\",\"before\":\"sha256:deb57b80ea469543ac8fc7be1e993b34ab4e618389c6e7a56746c78951adfa61\",\"after\":\"sha256:9493040f38e369c8b0038604ab99f524fcaea42243b54c781a22245c505cd88e\"},\"repair_prepared\":[16777232,666420440],\"repair_published\":true}",
+    "inverse": "{\"op\":\"restore_backup\",\"path\":\"{HOME}/.agents/skills/beta/SKILL.md\",\"pre_fingerprint\":\"deb57b80ea469543ac8fc7be1e993b34ab4e618389c6e7a56746c78951adfa61\",\"post_fingerprint\":\"9493040f38e369c8b0038604ab99f524fcaea42243b54c781a22245c505cd88e\",\"physical_repair_file\":true}",
+    "backup_dir": "backups/01MB9FWHQH5DVQ5DZJNTQ1Z4KB",
+    "status": "done",
+    "reverted_by": null,
+    "restorable": 1
+   }
+  ],
+  "backups": {
+   "01MB9FWHQH5DVQ5DZJNTQ1Z4KB": {
+    "0-SKILL.md": "---\nname: beta\ndescription: Does beta: things when asked.\n---\nBeta body\n",
+    "manifest.json": "{\n  \"entries\": {\n    \"{HOME}/.agents/skills/beta/SKILL.md\": {\n      \"relative_path\": \"0-SKILL.md\",\n      \"fingerprint\": \"deb57b80ea469543ac8fc7be1e993b34ab4e618389c6e7a56746c78951adfa61\"\n    }\n  }\n}"
+   }
+  }
+ },
+ "remove": {
+  "files": {
+   ".agents/.skill-lock.json": "{\n  \"version\": 3,\n  \"skills\": {}\n}"
+  },
+  "rows": [
+   {
+    "id": "01MB9FXBW5XEB7WWJ2GSPM72ZE",
+    "ts": "2027-01-01T20:43:56.213271+00:00",
+    "kind": "remove",
+    "skill": "delta",
+    "harness": null,
+    "scope": "global",
+    "project_path": null,
+    "payload": "{\"deployment_id\":\"dep:v1/global/universal/universal/delta/-/{HOME}%2F.agents%2Fskills%2Fdelta\",\"owner_kind\":\"skills_sh\",\"from\":\"{HOME}/.agents/skills/delta\",\"to\":null,\"links\":[\"{HOME}/.claude/skills/delta\"]}",
+    "inverse": "{\"op\":\"restore_backup\",\"path\":\"{HOME}/.agents/skills/delta\",\"pre_fingerprint\":\"890e907fe3980f5de0f27e400f15d4932d5d73a862f07974d41b472d7ba44c3d\",\"post_fingerprint\":\"absent\",\"links\":[{\"path\":\"{HOME}/.claude/skills/delta\",\"target\":\"../../.agents/skills/delta\"}],\"lock_entry\":{\"skill\":\"delta\",\"value\":{\"source\":\"acme/skills\",\"sourceType\":\"github\",\"sourceUrl\":\"https://github.com/acme/skills.git\",\"skillPath\":\"skills/delta/SKILL.md\",\"skillFolderHash\":\"1111111111111111111111111111111111111111\",\"installedAt\":\"2026-12-01T00:00:00.000Z\",\"updatedAt\":\"2026-12-01T00:00:00.000Z\"}}}",
+    "backup_dir": "backups/01MB9FXBW5XEB7WWJ2GSPM72ZE",
+    "status": "done",
+    "reverted_by": null,
+    "restorable": 1
+   }
+  ],
+  "backups": {
+   "01MB9FXBW5XEB7WWJ2GSPM72ZE": {
+    "manifest.json": "{\n  \"entries\": {\n    \"{HOME}/.agents/skills/delta\": {\n      \"relative_path\": \"0-delta\",\n      \"fingerprint\": \"890e907fe3980f5de0f27e400f15d4932d5d73a862f07974d41b472d7ba44c3d\"\n    }\n  }\n}",
+    "0-delta/SKILL.md": "---\nname: delta\ndescription: Does delta things.\n---\nDelta one\n"
+   }
+  }
+ },
+ "update": {
+  "files": {
+   ".agents/.skill-lock.json": "{\n  \"version\": 3,\n  \"skills\": {\n    \"web-design-guidelines\": {\n      \"source\": \"vercel-labs/agent-skills\",\n      \"sourceType\": \"github\",\n      \"sourceUrl\": \"https://github.com/vercel-labs/agent-skills.git\",\n      \"skillPath\": \"skills/web-design-guidelines/SKILL.md\",\n      \"skillFolderHash\": \"8ff770c9b25b9fdb5a97503fc98d86b723813031\",\n      \"installedAt\": \"2027-01-01T20:45:00.716Z\",\n      \"updatedAt\": \"2027-01-01T20:45:01.455Z\"\n    }\n  },\n  \"dismissed\": {}\n}",
+   ".claude/skills/web-design-guidelines": {
+    "link": "../../.agents/skills/web-design-guidelines"
+   },
+   ".agents/skills/web-design-guidelines/SKILL.md": "---\nname: web-design-guidelines\ndescription: A sample.\n---\nNew\n"
+  },
+  "rows": [
+   {
+    "id": "01MB9FZB08NVHNXZZ7KSK5YHNX",
+    "ts": "2027-01-01T20:45:00.884009+00:00",
+    "kind": "update",
+    "skill": "web-design-guidelines",
+    "harness": null,
+    "scope": "global",
+    "project_path": null,
+    "payload": "{\"method\":\"skills_sh\",\"destination\":\"{HOME}/.agents/skills/web-design-guidelines\",\"source\":\"vercel-labs/agent-skills\",\"tree_hash_before\":\"c8f2c786a4c37957cc715386384dba8e8c015921\"}",
+    "inverse": "{\"op\":\"restore_backup\",\"path\":\"{HOME}/.agents/skills/web-design-guidelines\",\"pre_fingerprint\":\"fd1f44bfe6232344a9eecce2196444317605dbc391f4f7d44328745307951312\",\"post_fingerprint\":\"2e47e42d6561568ebdaec3f267cda93632d4a2257efdb2ddb38bff3860505ac2\",\"lock_row_undo\":{\"path\":\"{HOME}/.agents/.skill-lock.json\",\"skill\":\"web-design-guidelines\",\"version\":3,\"previous\":{\"source\":\"vercel-labs/agent-skills\",\"sourceType\":\"github\",\"sourceUrl\":\"https://github.com/vercel-labs/agent-skills.git\",\"skillPath\":\"skills/web-design-guidelines/SKILL.md\",\"skillFolderHash\":\"1111111111111111111111111111111111111111\",\"installedAt\":\"2027-01-01T20:45:00.716Z\",\"updatedAt\":\"2027-01-01T20:45:00.716Z\"},\"expected\":{\"source\":\"vercel-labs/agent-skills\",\"sourceType\":\"github\",\"sourceUrl\":\"https://github.com/vercel-labs/agent-skills.git\",\"skillPath\":\"skills/web-design-guidelines/SKILL.md\",\"skillFolderHash\":\"8ff770c9b25b9fdb5a97503fc98d86b723813031\",\"installedAt\":\"2027-01-01T20:45:00.716Z\",\"updatedAt\":\"2027-01-01T20:45:01.455Z\"}}}",
+    "backup_dir": "backups/01MB9FZB08NVHNXZZ7KSK5YHNX",
+    "status": "done",
+    "reverted_by": null,
+    "restorable": 1
+   }
+  ],
+  "backups": {
+   "01MB9FZB08NVHNXZZ7KSK5YHNX": {
+    "manifest.json": "{\n  \"entries\": {\n    \"{HOME}/.agents/skills/web-design-guidelines\": {\n      \"relative_path\": \"0-web-design-guidelines\",\n      \"fingerprint\": \"fd1f44bfe6232344a9eecce2196444317605dbc391f4f7d44328745307951312\"\n    }\n  }\n}",
+    "0-web-design-guidelines/SKILL.md": "---\nname: web-design-guidelines\ndescription: A sample.\n---\nOld, with an edit\n"
+   }
+  }
+ },
+ "invocation": {
+  "files": {
+   ".agents/skills/side/SKILL.md": "---\nname: side\ndescription: Does side things.\ndisable-model-invocation: true\n---\nBody\n",
+   ".agents/skills/side/agents/openai.yaml": "interface:\n  display_name: Side\npolicy:\n  allow_implicit_invocation: false\n",
+   ".agents/skills/alpha/SKILL.md": "---\nname: alpha\ndescription: Does alpha things.\ndisable-model-invocation: true\n---\nBody\n",
+   ".agents/skills/alpha/agents/openai.yaml": "policy:\n  allow_implicit_invocation: false\n",
+   ".claude/skills/side": {
+    "link": "../../.agents/skills/side"
+   },
+   ".claude/skills/alpha": {
+    "link": "../../.agents/skills/alpha"
+   }
+  },
+  "rows": [
+   {
+    "id": "01MB9G6H484M6DGYYEZQ72XENE",
+    "ts": "2027-01-01T20:48:56.480377+00:00",
+    "kind": "invocation_change",
+    "skill": "alpha",
+    "harness": null,
+    "scope": "global",
+    "project_path": null,
+    "payload": "{\"deployment_id\":\"dep:v1/global/universal/universal/alpha/-/{HOME}%2F.agents%2Fskills%2Falpha\",\"policy\":\"user-only\"}",
+    "inverse": "{\"op\":\"restore_backup\",\"path\":\"{HOME}/.agents/skills/alpha/SKILL.md\",\"pre_fingerprint\":\"869e08aadac6af0f2a66c51339c286ec2e3953522eebd269a766f5fa2cc24276\",\"post_fingerprint\":\"b70131444039d5cdb7a5852b7941c6d2af7641c58df31413a6fa942fe731d429\",\"secondary_post\":[{\"path\":\"{HOME}/.agents/skills/alpha/agents/openai.yaml\",\"fingerprint\":\"eff0e79d90e8d668ca58b4d0b55ea39620788067af1082be34530ab0eb092685\"}],\"invocation_files\":true}",
+    "backup_dir": "backups/01MB9G6H484M6DGYYEZQ72XENE",
+    "status": "done",
+    "reverted_by": null,
+    "restorable": 1
+   },
+   {
+    "id": "01MB9G6H95YHXXJ7GMENVX3WW0",
+    "ts": "2027-01-01T20:48:56.635638+00:00",
+    "kind": "invocation_change",
+    "skill": "side",
+    "harness": null,
+    "scope": "global",
+    "project_path": null,
+    "payload": "{\"deployment_id\":\"dep:v1/global/universal/universal/side/-/{HOME}%2F.agents%2Fskills%2Fside\",\"policy\":\"user-only\"}",
+    "inverse": "{\"op\":\"restore_backup\",\"path\":\"{HOME}/.agents/skills/side/SKILL.md\",\"pre_fingerprint\":\"8c8533a98a11c0e3f28539117af47a83a51bf086df71a33f8007a06d9d37890a\",\"post_fingerprint\":\"78434591ead151fbf438951da32f49bd1f882a2c15417d08b3878c3f4187eb9a\",\"secondary_post\":[{\"path\":\"{HOME}/.agents/skills/side/agents/openai.yaml\",\"fingerprint\":\"3a75d2c19a282b86c0bfb367673e5cebf6c7289ba8baf9991215dedc66b02095\"}],\"invocation_files\":true}",
+    "backup_dir": "backups/01MB9G6H95YHXXJ7GMENVX3WW0",
+    "status": "done",
+    "reverted_by": null,
+    "restorable": 1
+   }
+  ],
+  "backups": {
+   "01MB9G6H484M6DGYYEZQ72XENE": {
+    "0-SKILL.md": "---\nname: alpha\ndescription: Does alpha things.\n---\nBody\n",
+    "manifest.json": "{\n  \"entries\": {\n    \"{HOME}/.agents/skills/alpha/SKILL.md\": {\n      \"relative_path\": \"0-SKILL.md\",\n      \"fingerprint\": \"869e08aadac6af0f2a66c51339c286ec2e3953522eebd269a766f5fa2cc24276\"\n    },\n    \"{HOME}/.agents/skills/alpha/agents/openai.yaml\": {\n      \"relative_path\": \"\",\n      \"fingerprint\": \"absent\"\n    }\n  }\n}"
+   },
+   "01MB9G6H95YHXXJ7GMENVX3WW0": {
+    "0-SKILL.md": "---\nname: side\ndescription: Does side things.\n---\nBody\n",
+    "1-openai.yaml": "interface:\n  display_name: Side\npolicy:\n  allow_implicit_invocation: true\n",
+    "manifest.json": "{\n  \"entries\": {\n    \"{HOME}/.agents/skills/side/SKILL.md\": {\n      \"relative_path\": \"0-SKILL.md\",\n      \"fingerprint\": \"8c8533a98a11c0e3f28539117af47a83a51bf086df71a33f8007a06d9d37890a\"\n    },\n    \"{HOME}/.agents/skills/side/agents/openai.yaml\": {\n      \"relative_path\": \"1-openai.yaml\",\n      \"fingerprint\": \"1ff0dc87e80b0b705d03f11ce310e264c4fec86869b2d00b1dcca9bf4cb906e8\"\n    }\n  }\n}"
+   }
+  }
+ }
+}

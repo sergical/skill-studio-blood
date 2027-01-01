@@ -738,6 +738,8 @@ Each change takes a few milliseconds to judge, so ask with a limit where only th
 - Undo and redo are offered when the records, the settings files and the folders the change wrote allow it. A newer change to history permission blocks both for an older change to that permission, even if it also hid or showed an agent. What only a whole look at the disk can tell is asked when the command runs, so it may still
   say no. It then changes nothing.
 - **`at`** is when the change was made, in local time with its distance to UTC.
+- **Changes that the earlier Skill Studio app made** stand among the others by their time, with its IDs of 26 digits and capitals. `asked` has them in the words of this program's commands where there is one,
+  else in that app's own, as `park pdf`. `undo ID` takes one back by a new change of its own, whose `asked` is `undo ID`, so its `next` and `undo` are those of that one. Else `why` says what to do. `undo` without an ID takes none of them.
 - **`asked`** is null when the record cannot be read, and `skills` and `agents` are then empty. Such a change is in the answer also when a name was given, since it may be about that skill.
 - **`skills`** are the names of all that a `set` named, also one that stood right already, of those an `apply` wrote something for, and of what lay in what a `remove` moved. For a `limit` it is that command, `limit claude`, which no skill can be called. The change keeps that itself.
 - **`agents`** are those the change was made for. It is empty for one that moves a folder, which counts for every agent that reads it.

@@ -446,6 +446,39 @@ pub fn print(path: str) -> Print needs { Read } fails { std.sys.IoError } {
     }
 }
 
+/// The hash by which the earlier Skill Studio app told what is at `path`: of a file its bytes, of a link its words, of a folder each name in it with that hash. `None` when nothing is there. Fails when any of it cannot be read.
+pub fn earlier_hash(path: str) -> Option<str> needs { Read } fails { std.sys.IoError } {
+    let st = Read.stat(path) catch { std.sys.IoError { kind, path: at } => if gone(kind) { return .None } else { fail std.sys.io(kind, at) } }
+    let (hash, body) = (std.crypto.Sha256.new(), std.bytes.Bytes.new())
+    match st.kind {
+        .Symlink => { body.push_byte('L'); body.push_str(Read.read_link(path)?) }
+        .File => {
+            let data = std.bytes.Bytes.new()
+            Read.read_into(path, mut data)?
+            body.push_byte('F')
+            push_length(data.len(), mut body)
+            body.push_bytes(data)
+        }
+        .Dir => {
+            body.push_byte('D')
+            let names = Read.list(path)?.map { e => e.name.clone() }
+            names.sort_by { a, b => std.bytes.cmp(a, b) }
+            for name in names {
+                let .Some(inner) = earlier_hash(std.path.join(path, name))? else { fail std.sys.io(.NotFound, name) }
+                push_length(name.len(), mut body)
+                body.push_str(name)
+                push_length(inner.len(), mut body)
+                body.push_str(inner)
+            }
+        }
+        .Other => fail std.sys.io(.Invalid, path)
+    }
+    hash.update(body)
+    .Some(std.enc.hex_str(hash.finish()))
+}
+/// A length in eight bytes, the lowest first.
+fn push_length(n: u64, mut body: std.bytes.Bytes) { let rest = n; for _ in 0..8 { body.push_byte((rest % 256).to_u8()); rest = rest / 256 } }
+
 /// The worktrees of the repo whose main folder is `main`, as git keeps them there: each folder below `.git/worktrees` has a file that names the `.git` of one.
 pub fn worktrees_of(main: str) -> Vec<str> needs { Read } {
     let (out, all): (Vec<str>, str) = ([], std.path.join(main, ".git/worktrees"))

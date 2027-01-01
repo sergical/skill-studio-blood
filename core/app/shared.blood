@@ -529,8 +529,8 @@ fn told(e: change.Edit) -> str {
     out
 }
 
-/// One command that changes the disk, for the agents `who`, which are those of `all` that count: see `counting`. A change is made and taken back by `all`. `hidden` are those a person hid. `json` says that a program reads the answer. `as_previewed` is the hash of the change that the person read, or empty: see `hash_of`. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`.
-struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, as_previewed: str, allow_shared: bool, json: bool, made: str, state: str, shell_room: str }
+/// One command that changes the disk, for the agents `who`, which are those of `all` that count: see `counting`. A change is made and taken back by `all`. `hidden` are those a person hid. `json` says that a program reads the answer. `as_previewed` is the hash of the change that the person read, or empty: see `hash_of`. For `new`, `made` is the folder with the skill it wrote, in a place for temporary files. `state` is what `XDG_STATE_HOME` says: see `sources.read`, and `data` what `XDG_DATA_HOME` says: see `earlier_places`.
+struct Run { who: Vec<agents.Agent>, all: Vec<agents.Agent>, hidden: Vec<agents.Agent>, home: str, folder: str, root: str, preview: bool, as_previewed: str, allow_shared: bool, json: bool, made: str, state: str, data: str, shell_room: str }
 
 /// The path a person typed as `given`, from the folder `folder` that the command runs in, without a `.` or a slash too many. A `..` stays: after a link it goes up from where the link leads, and a repo's link may lead out of it.
 fn typed_path(home: str, folder: str, given: str) -> str {
