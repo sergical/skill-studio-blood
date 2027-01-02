@@ -95,4 +95,5 @@ link offers them. They have no lists for the updaters. In sergical/skill-studio,
 
 1. Put `0.6.0-rc.N` in `VERSION`, and merge to `beta`. [Package](../.github/workflows/package.yml) has to pass.
 2. Put the commit into `BLOOD_COMMIT` in that workflow, and merge.
-3. Push the tag `v0.6.0-rc.N` from its `main`.
+3. Push the tag `v0.6.0-rc.N` from its `main`. Only an admin of that repo can. It is out about 12 minutes later.
+4. Say in the notes of the release that parked skills have to be unparked in the earlier app first. The workflow does not write that yet.
