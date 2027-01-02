@@ -1,0 +1,36 @@
+$ skill-studio --help
+Usage:
+  skill-studio look                                                                           what each agent sees from this folder, and what needs you. The same without a word
+  skill-studio show NAME [--diff]                                                             one skill: each agent's rule, what it was given, its uses, where it comes from, which skills it needs and which need it, and its last changes. Or one source
+  skill-studio open NAME                                                                      open the SKILL.md of one skill in your editor
+  skill-studio list [TEXT] [--days N] [--here] [--all-repos] [--agent AGENT] [--not AGENT] [--state STATE] [--not-used] [--problems] [--source NAME] [--sort BY] [--limit N]  every skill agents see from here, with its state, uses and source
+  skill-studio export FOLDER NAME... [--here] [--preview]                                     copy installed skills and a README into a new or empty folder
+  skill-studio eval NAME FOLDER [--here] [--cases FOLDER] [--model MODELS] [--runs N] [--preview]  prepare a test of what a skill adds, with it and without it, in a new folder. It starts no run and costs nothing
+  skill-studio sources                                                                        where your skills come from: each source with its skills, and those made by hand
+  skill-studio outdated [NAME]                                                                which skills have a newer version, and which sources have moved on past your pin
+  skill-studio uses [NAME] [--days N] [--since DAY] [--until DAY] [--here] [--agent AGENT]    how often each skill was typed, called or read in the last 30 days
+  skill-studio pulls [--days N] [--since DAY] [--until DAY] [--here] [--agent AGENT]          which skills ran before Claude Code or Codex made a pull request, and before how many
+  skill-studio advice [--limit N]                                                             which skills are worth changing: those that no agent started by itself in 30 days, with the command for each
+  skill-studio repo [add|hide] [PATH...] [--preview]                                          the repos you work in, for list --all-repos. Or add some, or hide some
+  skill-studio agents [hide|show|connect|settings] [AGENT...] [--history] [--preview]         the agents on this Mac. Or hide some, show them again, or connect them to Skill Studio
+  skill-studio limit AGENT [VALUE] [--allow-shared] [--preview]                               how much room Claude Code or Codex has for its list of skills, and whether it cut any description. Or give it another limit
+  skill-studio set NAME... auto|ask|off [--here] [--agent AGENT] [--allow-shared] [--preview]  whether agents start a skill by themselves, only when you ask, or not at all
+  skill-studio fix NAME [--as-previewed HASH] [--preview]                                     mend the header of a skill that an agent refuses, with the smallest change that makes it load
+  skill-studio update [NAME...] [--here] [--scope SCOPE] [--all] [--pin PIN] [--from SOURCE] [--newest] [--original] [--mine] [--allow-reported-source] [--trust] [--as-previewed HASH] [--allow-shared] [--preview]  bring skills to the newest version of their git repo, whoever installed them, or a plugin
+  skill-studio own NAME... [--here] [--as-previewed HASH] [--preview]                         keep a skill that an installer put here as your own, so that no installer writes over what you edit in it
+  skill-studio remove NAME... [--here] [--scope SCOPE] [--as-previewed HASH] [--allow-shared] [--preview]  take skills away for every agent, or one copy of a skill, or a plugin
+  skill-studio find [WORD...] [--limit N]                                                     which skills skills.sh has for some words, with their installs, or the most installed ones without a word
+  skill-studio add SOURCE [NAME...] [--here] [--pin PIN] [--allow-reported-source] [--confirm-tree HASH] [--trust] [--as-previewed HASH] [--preview]  put a copy of the skill in the folder SOURCE, or the skills NAME of a git repo, where every agent on this Mac has it
+  skill-studio new [NAME] [--here] [--preview]                                                write a new skill, from the text on standard input, where every agent on this Mac has it
+  skill-studio skill [--preview]                                                              install or refresh the skill-studio skill so agents can use these commands
+  skill-studio apply [--here] [--allow-reported-source] [--trust] [--allow-shared] [--preview]  make the disk match ~/.agents/wants.toml again, or restore missing skills with --here
+  skill-studio undo [ID] [--let-go] [--preview]                                               take back the newest change, or the one with this ID
+  skill-studio redo [ID] [--allow-shared] [--preview]                                         make the change again that was taken back last
+  skill-studio history [NAME] [--limit N]                                                     what was changed, newest first, for every skill or one, and whether it stands
+  skill-studio mcp                                                                            offer these commands as tools to an agent that talks MCP, until it goes away
+  skill-studio help [COMMAND]                                                                 what every command does, or all about one
+  skill-studio version                                                                        which version this is
+Every command also takes:
+  --repo PATH      the same as running it in the folder PATH
+  --json           answer as one JSON document, for programs
+  --help           what a command does and takes

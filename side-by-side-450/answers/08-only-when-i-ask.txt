@@ -1,0 +1,8 @@
+$ skill-studio set release-notes ask
+release-notes is now only when asked (disable-model-invocation in SKILL.md, and allow_implicit_invocation in agents/openai.yaml where Codex reads it). No folder moved.
+  Claude Code: only when asked (disable-model-invocation in its SKILL.md)
+  Codex: only when asked (allow_implicit_invocation in its agents/openai.yaml)
+  OpenCode: only when asked (disable-model-invocation in its SKILL.md)
+  pi: only when asked (disable-model-invocation in its SKILL.md)
+  Grok Build: only when asked (disable-model-invocation in its SKILL.md)
+Take it back: skill-studio undo 20270102T160817-886

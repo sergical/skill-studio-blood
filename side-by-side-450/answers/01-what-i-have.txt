@@ -1,0 +1,531 @@
+$ skill-studio list
+517 skills from your home folder.
+Uses from 2026-12-04 to 2027-01-02, as counted 2027-01-02 11:08. ? is not known.
+  name                   uses  state                      from
+  accessibility-check     125  auto                       by hand
+  api-docs                 71  auto                       by hand
+  audit-addresses           0  auto                       acme/web
+  audit-calendars           0  auto                       by hand
+  audit-charts              0  auto                       acme/data
+  audit-contracts           0  auto                       by hand, in ~/.agents/skills/audit-contracts
+  audit-contracts           0  auto                       by hand, in ~/.claude/skills/audit-contracts
+  audit-dashboards          3  auto                       by hand
+  audit-emails              9  auto                       acme/web
+  audit-fonts               5  auto                       acme/data
+  audit-forms              10  auto                       north/ops
+  audit-icons               0  auto                       by hand
+  audit-invoices            0  auto                       acme/writing
+  audit-keys                0  auto                       by hand
+  audit-links               8  auto                       acme/writing
+  audit-logs                0  auto                       by hand
+  audit-maps                0  auto                       acme/data
+  audit-meetings            4  auto                       acme/web
+  audit-photos              0  auto                       by hand
+  audit-prices              0  auto                       north/ops
+  audit-reports             5  auto                       by hand
+  audit-schemas             5  auto                       acme/data
+  audit-surveys             0  auto                       by hand
+  audit-tickets             2  auto                       acme/data
+  audit-tutorials          13  auto                       by hand
+  bug-report               55  auto                       by hand
+  build-addresses           8  auto                       by hand
+  build-budgets             3  auto                       by hand, in ~/.agents/skills/build-budgets
+  build-budgets             3  auto                       by hand, in ~/.claude/skills/build-budgets
+  build-calendars           5  auto                       by hand
+      Broken for pi: build-calendars, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/build-calendars/SKILL.md). To mend it: skill-studio fix build-calendars
+  build-charts              2  auto                       by hand, in ~/.agents/skills/build-charts
+  build-charts              2  auto                       by hand, in ~/.claude/skills/build-charts
+  build-contracts           0  auto                       acme/data
+  build-dashboards          0  auto                       by hand
+  build-emails              0  auto, ask for OpenCode     by hand
+      Broken for Codex and pi: build-emails, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/build-emails/SKILL.md). What to write: skill-studio show build-emails
+  build-fonts               0  auto                       by hand
+  build-forms               8  auto                       by hand
+  build-icons               3  auto                       by hand
+  build-invoices            0  auto                       by hand
+  build-keys                0  auto                       north/ops
+  build-links               0  auto                       acme/web
+  build-logs               11  auto                       by hand
+  build-maps                0  auto                       by hand
+  build-photos              0  auto                       by hand, in ~/.agents/skills/build-photos
+  build-photos              0  auto                       by hand, in ~/.claude/skills/build-photos
+  build-prices              7  auto                       by hand, in ~/.agents/skills/build-prices
+  build-prices              7  auto                       by hand, in ~/.claude/skills/build-prices
+  build-queries             5  auto                       by hand, in ~/.agents/skills/build-queries
+  build-queries             5  auto                       by hand, in ~/.claude/skills/build-queries
+  build-reports             0  auto                       by hand, in ~/.agents/skills/build-reports
+  build-reports             0  auto                       by hand, in ~/.claude/skills/build-reports
+  build-schemas             0  auto                       north/ops
+  build-surveys             0  auto                       by hand, in ~/.agents/skills/build-surveys
+  build-surveys             0  auto                       by hand, in ~/.claude/skills/build-surveys
+  build-tickets             3  auto                       north/ops
+  build-tutorials           5  auto                       by hand
+  changelog                45  auto                       by hand
+  check-addresses           0  auto                       by hand, in ~/.agents/skills/check-addresses
+  check-addresses           0  auto                       by hand, in ~/.claude/skills/check-addresses
+  check-budgets             5  auto                       acme/web
+  check-calendars           5  ask                        by hand
+  check-charts              7  auto                       by hand
+  check-contracts          16  auto                       by hand
+  check-dashboards          0  auto                       by hand
+  check-emails              0  auto                       by hand
+  check-fonts              11  auto                       by hand
+  check-forms               6  auto                       by hand
+  check-icons               0  auto                       acme/writing
+  check-invoices            0  auto                       acme/data
+  check-keys                0  auto                       acme/data
+  check-links               0  auto                       by hand, in ~/.agents/skills/check-links
+  check-links               0  auto                       by hand, in ~/.claude/skills/check-links
+  check-logs                0  auto                       acme/web
+  check-maps                0  auto                       by hand
+  check-meetings            5  auto                       by hand
+  check-photos              7  auto                       by hand
+  check-prices              0  auto                       by hand
+  check-queries             5  auto                       by hand
+  check-reports             0  auto                       acme/data
+  check-schemas             2  auto                       by hand
+  check-surveys             0  auto                       by hand
+  check-tickets             0  auto                       acme/web
+  check-tutorials           0  auto                       by hand
+  clean-addresses           0  auto                       by hand, in ~/.agents/skills/clean-addresses
+  clean-addresses           0  auto                       by hand, in ~/.claude/skills/clean-addresses
+  clean-budgets             0  auto                       north/ops
+  clean-calendars           0  auto, ask for OpenCode     by hand
+      Broken for Codex and pi: clean-calendars, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/clean-calendars/SKILL.md). What to write: skill-studio show clean-calendars
+  clean-charts              3  auto                       acme/web
+  clean-contracts           0  auto                       by hand
+  clean-dashboards          8  auto                       by hand
+  clean-emails              0  auto                       north/ops
+  clean-fonts               3  auto                       by hand
+  clean-forms               0  auto                       by hand
+  clean-icons               0  auto                       by hand
+  clean-invoices            0  auto                       by hand
+  clean-keys                6  auto                       by hand
+  clean-links               0  auto                       by hand, in ~/.agents/skills/clean-links
+  clean-links               0  auto                       by hand, in ~/.claude/skills/clean-links
+  clean-logs               14  auto                       by hand
+  clean-maps                1  auto                       by hand
+  clean-meetings           15  auto                       by hand
+  clean-photos              0  auto                       acme/web
+  clean-prices              0  auto                       by hand, in ~/.agents/skills/clean-prices
+  clean-prices              0  auto                       by hand, in ~/.claude/skills/clean-prices
+  clean-queries             2  auto                       acme/web
+  clean-reports             0  auto                       north/ops
+  clean-surveys             5  auto                       acme/web
+  clean-tickets             0  auto                       by hand, in ~/.agents/skills/clean-tickets
+  clean-tickets             0  auto                       by hand, in ~/.claude/skills/clean-tickets
+  clean-tutorials           0  auto                       by hand
+  code-review              35  auto, ask for Codex        by hand
+  color-palette            30  ask                        by hand
+  commit-message           33  auto                       by hand
+  compare-addresses         5  auto                       by hand, in ~/.agents/skills/compare-addresses
+  compare-addresses         5  auto                       by hand, in ~/.claude/skills/compare-addresses
+  compare-budgets           7  auto                       acme/writing
+  compare-calendars         0  auto                       by hand
+  compare-charts            0  auto                       acme/web
+  compare-contracts         0  auto                       by hand
+  compare-dashboards        0  auto                       by hand, in ~/.agents/skills/compare-dashboards
+  compare-dashboards        0  auto                       by hand, in ~/.claude/skills/compare-dashboards
+  compare-emails            0  auto                       by hand
+  compare-fonts             0  auto                       north/ops
+  compare-forms             4  auto                       by hand
+  compare-icons             9  auto                       acme/writing
+  compare-keys              5  auto                       by hand
+  compare-links             0  auto                       by hand
+  compare-logs              0  auto                       by hand
+  compare-maps              0  auto                       by hand
+  compare-meetings          0  auto                       by hand, in ~/.agents/skills/compare-meetings
+  compare-meetings          0  auto                       by hand, in ~/.claude/skills/compare-meetings
+  compare-photos            5  auto                       by hand
+  compare-prices            6  auto                       by hand
+  compare-queries           0  auto                       by hand
+  compare-reports           3  auto                       by hand
+  compare-schemas           0  auto                       by hand
+  compare-surveys           0  auto                       by hand
+  compare-tickets           0  auto                       acme/web
+  compare-tutorials         0  auto                       by hand
+  convert-addresses         0  auto                       acme/web
+  convert-budgets           0  auto                       by hand
+  convert-calendars         0  auto                       by hand, in ~/.agents/skills/convert-calendars
+  convert-calendars         0  auto                       by hand, in ~/.claude/skills/convert-calendars
+  convert-charts            6  auto                       by hand
+  convert-contracts        17  auto                       by hand
+      Broken for pi: convert-contracts, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/convert-contracts/SKILL.md). To mend it: skill-studio fix convert-contracts
+  convert-dashboards        0  auto                       acme/web
+  convert-emails            0  auto                       by hand, in ~/.agents/skills/convert-emails
+  convert-emails            0  auto                       by hand, in ~/.claude/skills/convert-emails
+  convert-fonts             0  auto                       by hand
+  convert-forms             0  auto                       acme/data
+  convert-icons             0  auto                       by hand
+  convert-invoices          0  auto                       acme/web
+  convert-keys              4  auto                       acme/data
+  convert-links             0  auto                       by hand
+  convert-logs              0  auto                       acme/data
+  convert-maps              0  auto                       by hand
+  convert-meetings          3  auto                       by hand
+  convert-photos            0  auto                       by hand, in ~/.agents/skills/convert-photos
+  convert-photos            0  auto                       by hand, in ~/.claude/skills/convert-photos
+  convert-prices           11  auto                       acme/writing
+  convert-queries           1  auto                       north/ops
+  convert-reports           5  auto                       north/ops
+  convert-schemas           3  auto                       by hand, in ~/.agents/skills/convert-schemas
+  convert-schemas           3  auto                       by hand, in ~/.claude/skills/convert-schemas
+  convert-surveys          10  auto                       by hand
+  csv-cleaner              21  auto                       by hand
+  database-migration       21  ask                        by hand
+  draft-addresses           0  auto                       by hand
+  draft-budgets             0  auto                       by hand
+  draft-calendars           0  auto                       acme/web
+  draft-charts              4  auto                       by hand
+  draft-contracts           0  auto                       by hand, in ~/.agents/skills/draft-contracts
+  draft-contracts           0  auto                       by hand, in ~/.claude/skills/draft-contracts
+  draft-dashboards          4  auto                       by hand
+  draft-emails              0  auto                       acme/web
+  draft-fonts               5  auto                       by hand
+  draft-forms               0  auto                       acme/web
+  draft-icons               6  auto                       by hand
+  draft-invoices            0  auto                       by hand, in ~/.agents/skills/draft-invoices
+  draft-invoices            0  auto                       by hand, in ~/.claude/skills/draft-invoices
+  draft-keys                0  auto                       by hand
+  draft-links               0  auto                       by hand
+  draft-logs                0  auto                       by hand
+  draft-maps                0  auto                       by hand
+  draft-photos              0  auto                       by hand
+  draft-prices              6  auto                       by hand
+  draft-reports             0  auto                       by hand, in ~/.agents/skills/draft-reports
+  draft-reports             0  auto                       by hand, in ~/.claude/skills/draft-reports
+  draft-schemas             7  auto                       by hand
+  draft-surveys             3  auto                       acme/writing
+  draft-tickets             0  auto                       acme/web
+  draft-tutorials           0  auto                       north/ops
+  email-draft              23  auto                       by hand
+  explain-addresses         0  auto                       by hand
+  explain-budgets           0  auto                       north/ops
+  explain-calendars         6  auto                       by hand
+  explain-charts           21  auto                       by hand
+  explain-contracts         5  auto                       by hand, in ~/.agents/skills/explain-contracts
+  explain-contracts         5  auto                       by hand, in ~/.claude/skills/explain-contracts
+  explain-dashboards        2  auto                       acme/web
+  explain-emails            0  auto                       acme/web
+  explain-fonts             7  auto                       by hand
+  explain-forms             0  auto                       by hand
+  explain-icons             0  auto                       acme/web
+  explain-invoices          2  auto                       by hand, in ~/.agents/skills/explain-invoices
+  explain-invoices          2  auto                       by hand, in ~/.claude/skills/explain-invoices
+  explain-keys              0  auto                       by hand
+  explain-links             0  auto                       by hand
+  explain-logs             11  auto                       by hand
+  explain-maps              6  auto                       by hand
+  explain-meetings          0  auto                       by hand, in ~/.agents/skills/explain-meetings
+  explain-meetings          0  auto                       by hand, in ~/.claude/skills/explain-meetings
+  explain-photos            0  auto                       by hand, in ~/.agents/skills/explain-photos
+  explain-photos            0  auto                       by hand, in ~/.claude/skills/explain-photos
+  explain-prices           10  auto                       by hand, in ~/.agents/skills/explain-prices
+  explain-prices           10  auto                       by hand, in ~/.claude/skills/explain-prices
+  explain-reports           0  auto                       acme/web
+  explain-schemas           4  auto                       acme/web
+  explain-surveys          10  auto                       by hand
+  explain-tickets           0  auto                       by hand
+  explain-tutorials         0  off                        by hand
+  export-addresses          0  auto                       by hand
+  export-budgets            0  auto                       by hand
+  export-calendars          0  auto                       by hand
+  export-charts             0  auto                       acme/writing
+  export-contracts          0  auto                       by hand
+  export-dashboards         6  auto                       by hand
+  export-emails             5  auto                       acme/writing
+  export-fonts              6  auto                       north/ops
+  export-forms              0  auto                       acme/writing
+  export-icons              0  auto, ask for OpenCode     by hand
+      Broken for Codex and pi: export-icons, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/export-icons/SKILL.md). What to write: skill-studio show export-icons
+  export-invoices           5  auto                       by hand
+  export-keys               5  auto                       by hand
+  export-links              0  auto                       acme/web
+  export-maps               0  auto                       by hand
+  export-meetings           0  auto                       acme/writing
+  export-photos             3  auto                       acme/data
+  export-prices             0  auto                       acme/web
+  export-queries            0  auto                       by hand, in ~/.agents/skills/export-queries
+  export-queries            0  auto                       by hand, in ~/.claude/skills/export-queries
+  export-reports            0  auto                       by hand, in ~/.agents/skills/export-reports
+  export-reports            0  auto                       by hand, in ~/.claude/skills/export-reports
+  export-schemas            0  auto                       acme/data
+  export-surveys            3  auto                       by hand
+  export-tickets            4  auto                       by hand, in ~/.agents/skills/export-tickets
+  export-tickets            4  auto                       by hand, in ~/.claude/skills/export-tickets
+  export-tutorials          0  auto                       acme/web
+  find-addresses            5  auto                       acme/web
+  find-budgets              0  auto                       by hand
+  find-calendars            0  auto                       north/ops
+  find-charts               9  auto                       by hand, in ~/.agents/skills/find-charts
+  find-charts               9  auto                       by hand, in ~/.claude/skills/find-charts
+  find-contracts            5  auto                       acme/web
+  find-dashboards           4  auto                       by hand
+  find-emails               0  auto                       by hand
+  find-fonts                0  auto                       north/ops
+  find-forms                0  auto                       by hand
+  find-icons                4  auto                       by hand
+  find-invoices             5  auto                       acme/data
+  find-keys                 0  auto                       by hand
+  find-links                0  auto                       acme/writing
+  find-logs                 3  auto                       by hand, in ~/.agents/skills/find-logs
+  find-logs                 3  auto                       by hand, in ~/.claude/skills/find-logs
+  find-meetings             2  auto                       by hand
+  find-photos               5  auto                       acme/writing
+  find-prices               7  auto                       acme/web
+  find-queries             17  auto                       by hand, in ~/.agents/skills/find-queries
+  find-queries             17  auto                       by hand, in ~/.claude/skills/find-queries
+  find-reports              5  auto                       by hand
+  find-schemas              0  auto                       by hand, in ~/.agents/skills/find-schemas
+  find-schemas              0  auto                       by hand, in ~/.claude/skills/find-schemas
+  find-surveys              0  auto                       acme/web
+  find-tickets              8  auto                       by hand
+      Broken for pi: find-tickets, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/find-tickets/SKILL.md). To mend it: skill-studio fix find-tickets
+  find-tutorials            0  auto                       by hand
+  flaky-tests              17  auto                       by hand
+  image-resize              0  auto                       by hand
+  merge-addresses           8  auto                       by hand
+  merge-budgets             0  auto                       by hand, in ~/.agents/skills/merge-budgets
+  merge-budgets             0  auto                       by hand, in ~/.claude/skills/merge-budgets
+  merge-calendars           6  auto                       by hand
+  merge-charts              6  auto                       north/ops
+  merge-contracts           0  auto                       acme/data
+  merge-dashboards          0  auto                       by hand, in ~/.agents/skills/merge-dashboards
+  merge-dashboards          0  auto                       by hand, in ~/.claude/skills/merge-dashboards
+  merge-emails              0  auto                       acme/data
+  merge-fonts               0  auto                       by hand
+  merge-forms               0  auto                       by hand
+  merge-icons               6  auto                       acme/writing
+  merge-invoices            5  auto                       by hand
+  merge-links               0  auto, ask for OpenCode     by hand
+      Broken for Codex and pi: merge-links, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/merge-links/SKILL.md). What to write: skill-studio show merge-links
+  merge-logs                0  auto                       by hand
+      Broken for pi: merge-logs, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/merge-logs/SKILL.md). To mend it: skill-studio fix merge-logs
+  merge-maps                0  auto                       acme/writing
+  merge-meetings            0  auto                       by hand, in ~/.agents/skills/merge-meetings
+  merge-meetings            0  auto                       by hand, in ~/.claude/skills/merge-meetings
+  merge-photos              0  auto                       acme/web
+  merge-prices              5  auto                       acme/writing
+  merge-queries             0  auto                       by hand, in ~/.agents/skills/merge-queries
+  merge-queries             0  auto                       by hand, in ~/.claude/skills/merge-queries
+  merge-reports             0  auto                       by hand
+  merge-schemas            17  auto                       by hand
+  merge-surveys             3  auto                       by hand
+  merge-tickets             0  auto                       by hand, in ~/.agents/skills/merge-tickets
+  merge-tickets             0  auto                       by hand, in ~/.claude/skills/merge-tickets
+  merge-tutorials           1  auto                       acme/web
+  pdf                      16  auto                       by hand, in ~/.agents/skills/pdf
+  pdf                      16  auto                       by hand, in ~/.claude/skills/pdf
+  plan-addresses            0  auto                       by hand
+  plan-budgets              0  auto                       by hand, in ~/.agents/skills/plan-budgets
+  plan-budgets              0  auto                       by hand, in ~/.claude/skills/plan-budgets
+  plan-calendars            6  auto                       by hand
+  plan-charts               0  auto                       acme/writing
+  plan-contracts            0  auto                       acme/writing
+  plan-dashboards           5  auto                       by hand
+  plan-emails               0  auto                       by hand
+  plan-fonts                0  off                        by hand
+  plan-forms                0  auto                       by hand, in ~/.agents/skills/plan-forms
+  plan-forms                0  auto                       by hand, in ~/.claude/skills/plan-forms
+  plan-icons                8  auto                       acme/web
+  plan-invoices             0  auto                       acme/data
+  plan-keys                 0  auto                       by hand, in ~/.agents/skills/plan-keys
+  plan-keys                 0  auto                       by hand, in ~/.claude/skills/plan-keys
+  plan-links                0  auto                       north/ops
+  plan-logs                 0  auto                       by hand
+  plan-maps                 0  auto                       acme/writing
+  plan-meetings             0  auto                       acme/web
+  plan-photos               4  auto                       acme/writing
+  plan-prices               0  auto                       by hand
+  plan-queries              0  auto                       by hand
+  plan-reports              0  auto                       by hand
+  plan-surveys              0  auto                       by hand
+  plan-tickets              0  ask                        by hand
+  plan-tutorials            0  auto                       by hand
+  release-notes            21  auto                       by hand
+  review-addresses          0  auto                       acme/writing
+  review-budgets            0  auto                       north/ops
+  review-calendars          0  auto                       acme/web
+  review-charts             0  auto                       north/ops
+  review-contracts          0  auto                       acme/web
+  review-dashboards         0  auto                       by hand
+  review-emails             0  auto                       by hand
+  review-fonts             16  auto                       by hand
+  review-forms             10  auto                       acme/web
+  review-icons              3  auto                       by hand
+  review-invoices           0  auto                       by hand
+      Broken for pi: review-invoices, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/review-invoices/SKILL.md). To mend it: skill-studio fix review-invoices
+  review-links              0  auto                       acme/data
+  review-logs               0  auto                       acme/web
+  review-maps               0  auto                       acme/writing
+  review-meetings           0  auto                       by hand
+  review-photos             0  auto                       acme/data
+  review-prices             8  auto                       acme/data
+  review-queries            0  auto, off for Claude Code  by hand
+  review-reports           10  auto                       by hand
+  review-schemas            5  auto                       acme/data
+  review-surveys            5  auto                       acme/data
+  slides                   13  off                        by hand
+  sort-addresses            0  auto                       acme/writing
+  sort-budgets              7  auto                       acme/writing
+  sort-calendars            0  auto                       acme/web
+  sort-charts               0  auto                       acme/web
+  sort-contracts            0  auto                       acme/web
+  sort-dashboards           0  auto                       by hand, in ~/.agents/skills/sort-dashboards
+  sort-dashboards           0  auto                       by hand, in ~/.claude/skills/sort-dashboards
+  sort-emails               0  auto                       by hand
+  sort-fonts                0  auto                       acme/writing
+  sort-forms                2  auto                       by hand, in ~/.agents/skills/sort-forms
+  sort-forms                2  auto                       by hand, in ~/.claude/skills/sort-forms
+  sort-icons                5  auto                       acme/web
+  sort-invoices             9  auto                       acme/writing
+  sort-keys                 0  auto                       acme/data
+  sort-links                0  auto                       acme/data
+  sort-logs                 0  auto                       by hand
+  sort-maps                 0  auto                       north/ops
+  sort-meetings             0  auto                       by hand, in ~/.agents/skills/sort-meetings
+  sort-meetings             0  auto                       by hand, in ~/.claude/skills/sort-meetings
+  sort-photos               0  auto                       by hand
+  sort-prices               8  auto                       by hand
+  sort-queries              6  auto                       by hand
+  sort-reports              0  auto                       acme/data
+  sort-schemas              8  auto                       by hand, in ~/.agents/skills/sort-schemas
+  sort-schemas              8  auto                       by hand, in ~/.claude/skills/sort-schemas
+  sort-surveys              0  auto                       north/ops
+  sort-tickets              0  auto                       by hand, in ~/.agents/skills/sort-tickets
+  sort-tickets              0  auto                       by hand, in ~/.claude/skills/sort-tickets
+  sort-tutorials            0  ask                        by hand
+  split-addresses           0  auto                       by hand
+  split-budgets             2  auto                       by hand
+  split-calendars           0  auto                       acme/web
+  split-charts              9  auto                       by hand
+  split-contracts           6  auto                       acme/writing
+  split-dashboards          0  auto                       by hand
+  split-emails              6  auto                       by hand
+  split-fonts               0  auto                       by hand
+  split-forms               0  auto                       acme/web
+  split-invoices            0  auto                       by hand
+  split-keys                0  auto                       by hand
+  split-links               0  auto                       acme/writing
+  split-maps                0  auto                       by hand
+  split-meetings            0  auto                       by hand
+  split-photos              5  auto                       acme/writing
+  split-queries             0  auto                       acme/data
+  split-reports             0  auto                       by hand
+  split-schemas             0  auto                       by hand, in ~/.agents/skills/split-schemas
+  split-schemas             0  auto                       by hand, in ~/.claude/skills/split-schemas
+  split-surveys             8  auto                       by hand, in ~/.agents/skills/split-surveys
+  split-surveys             8  auto                       by hand, in ~/.claude/skills/split-surveys
+  split-tickets             8  auto                       north/ops
+  split-tutorials          10  auto                       by hand
+      Broken for pi: split-tutorials, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/split-tutorials/SKILL.md). To mend it: skill-studio fix split-tutorials
+  sql-helper               10  auto                       by hand
+  summarize-addresses       9  auto                       north/ops
+  summarize-budgets         0  auto                       by hand
+  summarize-calendars       0  auto                       acme/data
+  summarize-charts          0  auto                       acme/writing
+  summarize-contracts       0  auto                       acme/web
+  summarize-dashboards      0  auto                       by hand, in ~/.agents/skills/summarize-dashboards
+  summarize-dashboards      0  auto                       by hand, in ~/.claude/skills/summarize-dashboards
+  summarize-emails          0  auto                       by hand
+  summarize-fonts           4  auto                       acme/data
+  summarize-forms           4  auto                       acme/data
+  summarize-icons           3  auto                       by hand, in ~/.agents/skills/summarize-icons
+  summarize-icons           3  auto                       by hand, in ~/.claude/skills/summarize-icons
+  summarize-invoices        0  auto                       by hand, in ~/.agents/skills/summarize-invoices
+  summarize-invoices        0  auto                       by hand, in ~/.claude/skills/summarize-invoices
+  summarize-keys            0  auto                       by hand
+  summarize-links           0  auto                       north/ops
+  summarize-logs            0  auto                       north/ops
+  summarize-maps            5  auto                       by hand
+  summarize-meetings        0  auto                       by hand
+  summarize-photos          0  auto                       by hand
+  summarize-prices          5  auto                       by hand
+  summarize-queries         0  auto                       by hand
+  summarize-reports         2  auto                       acme/writing
+  summarize-schemas         0  auto                       north/ops
+  summarize-surveys         0  auto                       acme/writing
+  summarize-tutorials       0  auto                       by hand
+  test-addresses            0  auto                       by hand
+  test-budgets              0  auto                       by hand
+  test-calendars            0  auto                       north/ops
+  test-charts               6  auto                       acme/writing
+  test-contracts            5  auto                       by hand
+  test-dashboards           5  auto                       by hand
+  test-emails               3  auto                       by hand
+  test-fonts                0  auto                       by hand
+  test-forms                0  auto                       by hand, in ~/.agents/skills/test-forms
+  test-forms                0  auto                       by hand, in ~/.claude/skills/test-forms
+  test-icons                0  auto                       acme/data
+  test-invoices             0  auto                       by hand
+  test-keys                 0  auto                       by hand
+  test-links                4  auto                       by hand
+  test-logs                 9  auto                       by hand
+  test-maps                 5  auto                       by hand
+  test-meetings             0  auto                       acme/web
+  test-photos               0  auto                       acme/data
+  test-queries              3  auto                       by hand
+  test-reports              0  auto                       by hand, in ~/.agents/skills/test-reports
+  test-reports              0  auto                       by hand, in ~/.claude/skills/test-reports
+  test-schemas              0  auto                       by hand, in ~/.agents/skills/test-schemas
+  test-schemas              0  auto                       by hand, in ~/.claude/skills/test-schemas
+  test-surveys              0  auto                       acme/web
+  test-tickets              0  auto                       by hand
+  test-tutorials            6  auto                       by hand
+  tools:drill               0  auto                       tools@shop
+  tools:lint                0  auto                       tools@shop
+  translate-addresses       0  auto                       by hand, in ~/.agents/skills/translate-addresses
+  translate-addresses       0  auto                       by hand, in ~/.claude/skills/translate-addresses
+  translate-budgets         0  auto                       acme/writing
+  translate-calendars       0  auto                       acme/writing
+  translate-charts          6  auto                       by hand
+  translate-contracts       0  auto                       acme/writing
+  translate-dashboards      1  auto                       acme/web
+  translate-emails          0  auto                       by hand
+  translate-fonts           0  auto                       by hand
+  translate-forms           9  auto                       by hand
+  translate-icons           0  auto                       by hand
+  translate-invoices        0  auto                       by hand, in ~/.agents/skills/translate-invoices
+  translate-invoices        0  auto                       by hand, in ~/.claude/skills/translate-invoices
+  translate-keys            0  auto                       by hand, in ~/.agents/skills/translate-keys
+  translate-keys            0  auto                       by hand, in ~/.claude/skills/translate-keys
+  translate-links           2  auto                       acme/web
+  translate-logs            5  auto                       acme/web
+  translate-maps            0  auto                       by hand, in ~/.agents/skills/translate-maps
+  translate-maps            0  auto                       by hand, in ~/.claude/skills/translate-maps
+  translate-meetings        5  auto                       by hand
+  translate-photos          6  auto                       acme/writing
+  translate-prices         13  auto                       by hand
+  translate-reports         6  auto                       by hand, in ~/.agents/skills/translate-reports
+  translate-reports         6  auto                       by hand, in ~/.claude/skills/translate-reports
+  translate-schemas         0  auto                       acme/data
+  translate-surveys         0  auto                       north/ops
+  translate-tickets         0  auto                       by hand, in ~/.agents/skills/translate-tickets
+  translate-tickets         0  auto                       by hand, in ~/.claude/skills/translate-tickets
+  translate-tutorials       0  auto                       by hand
+  trim-addresses            0  auto                       acme/writing
+  trim-budgets              3  auto                       acme/data
+  trim-calendars            0  auto                       acme/web
+  trim-charts               0  auto                       by hand
+  trim-contracts            0  auto                       by hand
+  trim-dashboards           6  auto                       by hand, in ~/.agents/skills/trim-dashboards
+  trim-dashboards           6  auto                       by hand, in ~/.claude/skills/trim-dashboards
+  trim-emails               0  auto                       by hand
+  trim-fonts                5  auto                       by hand, in ~/.agents/skills/trim-fonts
+  trim-fonts                5  auto                       by hand, in ~/.claude/skills/trim-fonts
+  trim-forms                6  auto                       acme/writing
+  trim-icons                0  auto                       acme/web
+  trim-invoices             3  auto                       by hand
+  trim-keys                 0  auto                       by hand
+  trim-links                0  auto                       acme/data
+  trim-logs                 0  auto                       by hand
+  trim-maps                 0  auto                       by hand
+  trim-meetings             0  auto                       acme/web
+  trim-photos               6  auto                       by hand, in ~/.agents/skills/trim-photos
+  trim-photos               6  auto                       by hand, in ~/.claude/skills/trim-photos
+  trim-prices               2  auto                       by hand
+  trim-queries              5  auto                       acme/writing
+  trim-reports              4  auto                       by hand
+  trim-surveys              0  auto                       by hand
+  trim-tickets              0  auto                       north/ops
+  trim-tutorials            0  auto                       by hand

@@ -1,0 +1,14 @@
+$ skill-studio show meeting-minutes
+meeting-minutes: Writes the minutes of a meeting from its transcript.
+  ~/.agents/skills/meeting-minutes: 1 file, 168 bytes, SKILL.md changed 2027-01-02 11:08
+Claude Code: on its own; what it was given is not known, at ~/.claude/skills/meeting-minutes
+Codex: on its own; what it was given is not known, at ~/.agents/skills/meeting-minutes
+OpenCode: on its own; what it was given is not known, at ~/.agents/skills/meeting-minutes
+pi: on its own; what it was given is not known, at ~/.agents/skills/meeting-minutes
+Grok Build: on its own; what it was given is not known, at ~/.agents/skills/meeting-minutes
+No use is recorded on this Mac since 2026-12-04. Count again with: skill-studio uses
+~/.agents/skills/meeting-minutes: made by hand, since no installer's record says that it was put there.
+meeting-minutes names no other skill.
+No other skill names meeting-minutes.
+Last changes, all in skill-studio history meeting-minutes:
+  2027-01-02 11:08  add ~/src/skill-kit/skills/meeting-minutes  (in effect)

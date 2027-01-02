@@ -1,0 +1,12 @@
+$ skill-studio advice
+4 skills are worth changing, by the uses from 2026-12-04 to 2027-01-02, counted 2027-01-02 11:08.
+OpenCode and Grok Build left no history on this Mac and are taken as not used.
+  build-emails: nobody used it in the 30 days to 2027-01-02. Turn it off: skill-studio set build-emails off
+  clean-calendars: nobody used it in the 30 days to 2027-01-02. Turn it off: skill-studio set clean-calendars off
+  export-icons: nobody used it in the 30 days to 2027-01-02. Turn it off: skill-studio set export-icons off
+  merge-links: nobody used it in the 30 days to 2027-01-02. Turn it off: skill-studio set merge-links off
+To keep one as it is, and not be told again: skill-studio set NAME auto
+259 more skills that no agent is known to have started by itself are held back:
+  105 (audit-contracts, audit-icons, audit-logs, audit-photos, build-fonts and 100 more): Claude Code did not give its model the whole description, so that could not know what it is for. skill-studio look, run where you work, has more.
+  103 (audit-addresses, audit-charts, audit-invoices, audit-maps, audit-prices and 98 more): Perhaps new: nothing proves that it was here for all 30 days.
+  51 (audit-calendars, audit-keys, audit-surveys, build-dashboards, build-maps and 46 more): What Codex gave its model is not known, since no list of skills is in its logs.

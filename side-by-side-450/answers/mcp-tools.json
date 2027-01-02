@@ -1,0 +1,1004 @@
+{
+  "tools": [
+    {
+      "name": "look",
+      "description": "what each agent sees from this folder, and what needs you. The same without a word.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "show",
+      "description": "one skill: each agent's rule, what it was given, its uses, where it comes from, which skills it needs and which need it, and its last changes. Or one source.\nFor a git source, share the line it prints to install the same files. Each recipient decides whether to trust them.\nNAME may also be the folder of one copy. With --diff its copies are compared, line by line: - is only in the first, + only in the other.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "NAME in the text above"
+          },
+          "diff": {
+            "type": "boolean",
+            "description": "compare the copies of the skill"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "list",
+      "description": "every skill agents see from here, with its state, uses and source.\nTEXT is looked for in the name and the description. With --agent only the skills that agent has: it loads them, and they are not off.\nUses are those of the last count. skill-studio uses counts again.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "TEXT in the text above"
+          },
+          "days": {
+            "type": "string",
+            "description": "the last N days with today, 30 without this, or `all` for all known time"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "all_repos": {
+            "type": "boolean",
+            "description": "the skills of the home folder and of every repo you work in. skill-studio repo names those"
+          },
+          "agent": {
+            "type": "string",
+            "description": "for one agent alone: claude, codex, opencode, pi, grok"
+          },
+          "not": {
+            "type": "string",
+            "description": "without the skills that this agent has too"
+          },
+          "state": {
+            "type": "string",
+            "description": "only those that are auto, ask, off, agent-only or unknown for the agent, or for any"
+          },
+          "not_used": {
+            "type": "boolean",
+            "description": "only those without a use in that time. One of which that is not known is left out"
+          },
+          "problems": {
+            "type": "boolean",
+            "description": "only those from a source reported for malware, that some agent refuses, whose state is not known, that need a missing skill, or with a script that may hide the code it runs or was not looked at. That a skill is not among them does not mean it is safe"
+          },
+          "source": {
+            "type": "string",
+            "description": "only those from this source, or by-hand"
+          },
+          "sort": {
+            "type": "string",
+            "description": "by name, or by uses with the most used first"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "only the first N, for history the newest and those that did not finish"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "export",
+      "description": "copy installed skills and a README into a new or empty folder.\nEach skill goes in skills/NAME. With --here the copies come from this repo. Check the files for private information before sharing. The folder is yours and has no undo.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "FOLDER in the text above"
+          },
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "NAME in the text above, one or more"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "folder",
+          "names"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "eval",
+      "description": "prepare a test of what a skill adds, with it and without it, in a new folder. It starts no run and costs nothing.\nNAME is an installed skill, or the folder of any skill, such as ./draft. Each test case is a folder in its evals with a prompt.md and at least one grader in graders/*.md.\nFOLDER becomes a plugin for claude plugin eval. The answer counts the runs and prints the commands that start them. Those use your Claude account.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "NAME in the text above"
+          },
+          "folder": {
+            "type": "string",
+            "description": "FOLDER in the text above"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "cases": {
+            "type": "string",
+            "description": "the folder of test cases, when it is not evals in the skill"
+          },
+          "model": {
+            "type": "string",
+            "description": "the models to compare on, with commas between them. Without it, the one that Claude Code is set to"
+          },
+          "runs": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "how often each case runs on a model with the skill, and as often without it: 1 to 50, 3 without this"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "name",
+          "folder"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "sources",
+      "description": "where your skills come from: each source with its skills, and those made by hand.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "outdated",
+      "description": "which skills have a newer version, and which sources have moved on past your pin.\nNAME is a skill or a source. It skips sources reported for malware. It asks the rest with your own git and its logins, and compares each skill's own folder. Nothing is changed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "NAME in the text above"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "uses",
+      "description": "how often each skill was typed, called or read in the last 30 days.\nWith a NAME it also names the last sessions that used that skill. Days are those of this Mac's clock.\nSessions started in a temporary folder are test runs, and left out.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "NAME in the text above"
+          },
+          "days": {
+            "type": "string",
+            "description": "the last N days with today, 30 without this, or `all` for all known time"
+          },
+          "since": {
+            "type": "string",
+            "description": "from this day on, such as 2026-12-01"
+          },
+          "until": {
+            "type": "string",
+            "description": "up to this day, and with it"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "agent": {
+            "type": "string",
+            "description": "for one agent alone: claude, codex, opencode, pi, grok"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "pulls",
+      "description": "which skills ran before Claude Code or Codex made a pull request, and before how many.\nIt goes by what the logs on this Mac say of gh pr create, and of the tools of T3 Code and GitHub that make one. It asks GitHub nothing.\nA script can hide one, and an address printed by another command does not count.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "string",
+            "description": "the last N days with today, 30 without this, or `all` for all known time"
+          },
+          "since": {
+            "type": "string",
+            "description": "from this day on, such as 2026-12-01"
+          },
+          "until": {
+            "type": "string",
+            "description": "up to this day, and with it"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "agent": {
+            "type": "string",
+            "description": "for one agent alone: claude, codex, opencode, pi, grok"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "advice",
+      "description": "which skills are worth changing: those that no agent started by itself in 30 days, with the command for each.\nIt goes by the last skill-studio uses. Off is advised for a skill that nobody used, and ask for one that only you started.\nAn agent that left no history here is taken as not used, and the answer names it.\nNothing is advised where the history of another has a gap in those days, or for a skill that is new, that another one names, here or in a repo you work in, whose description an agent cut, or that is a repo's own. Nor for one you chose something for with set, in one repo or everywhere.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "only the first N, for history the newest and those that did not finish"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "repo",
+      "description": "the repos you work in, for list --all-repos. Or add some, or hide some.\nA repo is known when an agent was started in it, as skill-studio uses finds, or when you add it, and is shown while it has a skill of its own. Its worktrees count as the repo.\nadd takes several, as in skill-studio repo add ~/src/*, and leaves out those without a skill. hide keeps one out, also after new sessions, until you add it again. Nothing in a repo is changed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "hide"
+            ]
+          },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "PATH in the text above, one or more"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "agents",
+      "description": "the agents on this Mac. Or hide some, show them again, or connect them to Skill Studio.\nOne that is hidden is in no answer and no count, and no choice is written there. A file it shares with another agent may still change, and the answer then says so.\nWhat was counted of it is kept, and comes back with show unless reading history is off.\nsettings shows the choices without reading history. To save them together: agents settings on|off|keep [hide=AGENT...] [show=AGENT...]. The first word sets or keeps permission to read history. Individual history exclusions stay.\nconnect has each agent add skill-studio mcp to itself, so that it has these commands as tools. Without AGENT that is every agent that counts. The agent's own command writes its settings, and there is no undo.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "hide",
+              "show",
+              "connect",
+              "settings"
+            ]
+          },
+          "agents": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "AGENT in the text above, one or more"
+          },
+          "history": {
+            "type": "boolean",
+            "description": "for hide: only its history. It is not read, and what the agent used is not known"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "limit",
+      "description": "how much room Claude Code or Codex has for its list of skills, and whether it cut any description. Or give it another limit.\nEach gives its model a list of your skills with their descriptions, and cuts what goes over the limit.\nVALUE is all, for what holds the whole list, default, for what the agent does by itself, or for claude a share of the model's context, such as 0.02, and for codex a number of tokens up to 10000. Codex then gives descriptions, which it leaves out by itself. none, for codex, keeps the descriptions and takes your own limit out.\nIt goes by the last list the agent wrote down, and counts from its next session on.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "AGENT in the text above"
+          },
+          "value": {
+            "type": "string",
+            "description": "VALUE in the text above"
+          },
+          "allow_shared": {
+            "type": "boolean",
+            "description": "allow this command to change settings that Git tracks or could not check"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "set",
+      "description": "whether agents start a skill by themselves, only when you ask, or not at all.\nauto  the agents may start it by themselves again\nask   only when I ask (in a repo, for a skill of that repo: edits its copy and stores no wish)\noff   not even when I ask. It goes by name: in every folder, unless a repo's own settings or copy still have it, also after a reinstall\nSeveral skills are one change, which one undo takes back. When one name is wrong nothing is changed.\nWith --agent the choice is for that agent alone, where it has a setting that no other agent reads. Else the answer says who would change with it.\nWith --here the choice is for this repo alone, and every other folder stays as it is. Claude Code and OpenCode can do that for any skill, Codex, pi and Grok Build for a skill of the repo itself. An agent that cannot is named and left as it is. apply puts these choices back too.\nNAME may be a plugin of Claude Code with its marketplace, as in tools@shop. It is auto or off as a whole, and stands alone in the command.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "NAME in the text above, one or more"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "ask",
+              "off"
+            ]
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "agent": {
+            "type": "string",
+            "description": "for one agent alone: claude, codex, opencode, pi, grok"
+          },
+          "allow_shared": {
+            "type": "boolean",
+            "description": "allow this command to change settings that Git tracks or could not check"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "names",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "fix",
+      "description": "mend the header of a skill that an agent refuses, with the smallest change that makes it load.\nNAME may also be the folder of one copy. Only the lines with a fault are written, such as a description with a colon in it, which gets quotes. What cannot be mended without guessing is left, and the answer says what to write.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "NAME in the text above"
+          },
+          "as_previewed": {
+            "type": "string",
+            "description": "only while it would still do exactly what the preview told that gave this hash"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "update",
+      "description": "bring skills to the newest version of their git repo, whoever installed them, or a plugin.\nNAME is a skill, or a source such as owner/repo for all that came from it. All of it is one change, which one undo takes back. What you chose for a skill holds. --preview names every file that would be another one, and for one skill each line.\nWhat you edited in a skill of your own stays, together with what is new. Where both changed the same lines nothing of it is changed, and the answer shows them: then --mine keeps yours there and takes the rest. An edited skill of an installer is left alone, see own.\nOne that is pinned to a tag or a commit is left alone too. --pin moves it and its pin, and --newest lets it follow the newest again.\n--original brings what the source has in the place of your edits. With --preview it names the files that would lose them, and undo brings them back. \n--from moves one skill to another source, such as your fork of its repo: update pdf --from me/skills. It is the skill of that name there, or the one in the folder that SOURCE names. An edited skill goes too when your files are those of the new source.\nUpdates skip sources reported for malware with --all and stop for a named skill or source. Only --allow-reported-source permits fetching from them.\nIt takes --trust for a source that no skill here is from yet, and when a script that is new in a skill may hide the code it runs.\nOr NAME is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does it, and there is no undo for it: first it asks the marketplace again, then it updates that one install.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "NAME in the text above, one or more"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "scope": {
+            "type": "string",
+            "description": "which install of a plugin, when it has more than one: user, project or local"
+          },
+          "all": {
+            "type": "boolean",
+            "description": "every skill that Skill Studio added from git"
+          },
+          "pin": {
+            "type": "string",
+            "description": "the branch, the tag or the commit of a git source to read, and not its newest. For update: what the skill follows from now on"
+          },
+          "from": {
+            "type": "string",
+            "description": "the git source that the skill comes from, from now on"
+          },
+          "newest": {
+            "type": "boolean",
+            "description": "follow the newest again, and no pin"
+          },
+          "original": {
+            "type": "boolean",
+            "description": "as the source has it, and give up what you edited here"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "keep what you edited where the new version changed the same lines, and take the rest"
+          },
+          "allow_reported_source": {
+            "type": "boolean",
+            "description": "allow this command to fetch from sources reported for malware. Use only if you are sure. Any --trust requirement still applies"
+          },
+          "trust": {
+            "type": "boolean",
+            "description": "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs"
+          },
+          "as_previewed": {
+            "type": "string",
+            "description": "only while it would still do exactly what the preview told that gave this hash"
+          },
+          "allow_shared": {
+            "type": "boolean",
+            "description": "allow this command to change settings that Git tracks or could not check"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "own",
+      "description": "keep a skill that an installer put here as your own, so that no installer writes over what you edit in it.\nIt works before the first edit as well as after it. The files stay as they are, and so does what you chose for the skill. Its installer's record lets go of it, and ~/.agents/wants.toml says where it is from. No source is asked, and undo gives the skill back.\nWith --here it is about a skill of this repo, whose installer's record you share with the others who work in it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "NAME in the text above, one or more"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "as_previewed": {
+            "type": "string",
+            "description": "only while it would still do exactly what the preview told that gave this hash"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "remove",
+      "description": "take skills away for every agent, or one copy of a skill, or a plugin.\nNAME is a skill: its folder goes, and every link to it. Several go in one change, or none does. undo brings it all back.\nOr it is the path of one copy too many, or of a dead link, as in ~/.claude/skills/pdf. Or a source, as in owner/repo, for all its skills.\nWithout --here it is about your home folder, and with it about what agents find in this repo from the folder you are in. What you chose for a skill stays, for when it comes back.\nWhat dotagents or npx skills put there they have to take away, and the answer says how.\nOr it is a plugin of Claude Code with its marketplace, as in tools@shop. Claude Code's own program does that, and there is no undo for it. What the plugin keeps as its data stays.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "NAME in the text above, one or more"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "scope": {
+            "type": "string",
+            "description": "which install of a plugin, when it has more than one: user, project or local"
+          },
+          "as_previewed": {
+            "type": "string",
+            "description": "only while it would still do exactly what the preview told that gave this hash"
+          },
+          "allow_shared": {
+            "type": "boolean",
+            "description": "allow this command to change settings that Git tracks or could not check"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "find",
+      "description": "which skills skills.sh has for some words, with their installs, or the most installed ones without a word.\nIt shows 10, or with --limit up to 100, and says which of them are on this Mac already. Nothing is put here: add SOURCE NAME --preview shows one whole, and without --preview adds it.\nOnly your words are sent, to Skill Studio's server, which asks skills.sh. What is on this Mac is compared here, and no name of it leaves.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "WORD in the text above, one or more"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "only the first N, for history the newest and those that did not finish"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "add",
+      "description": "put a copy of the skill in the folder SOURCE, or the skills NAME of a git repo, where every agent on this Mac has it.\nSOURCE is a folder on this Mac, or a git repo: owner/repo, a folder in one as in owner/repo/skills, an address on GitHub or skills.sh, or any https or ssh address. What begins with /, ~ or . is always a folder here, and so is anything else that is there.\nA repo's skills are listed, and with NAME and --preview one of them is shown whole, before you have it. NAME may be its folder there. With NAME alone it is put on this Mac, and ~/.agents/wants.toml says where it is from. Several go in one change, or none does. Your own git asks, with its logins.\nIt takes --trust when no skill of that source is here yet, when the pin is a commit, or when a script in it may hide the code it runs.\nThe copy goes to ~/.agents/skills, or with --here to .agents/skills of this repo, under the name in its header. An agent that does not look there gets a link.\nNothing that is there already is written over. A folder that is copied stays as it is, and its .git is not copied.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "SOURCE in the text above"
+          },
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "NAME in the text above, one or more"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "pin": {
+            "type": "string",
+            "description": "the branch, the tag or the commit of a git source to read, and not its newest. For update: what the skill follows from now on"
+          },
+          "allow_reported_source": {
+            "type": "boolean",
+            "description": "allow this command to fetch from sources reported for malware. Use only if you are sure. Any --trust requirement still applies"
+          },
+          "trust": {
+            "type": "boolean",
+            "description": "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs"
+          },
+          "as_previewed": {
+            "type": "string",
+            "description": "only while it would still do exactly what the preview told that gave this hash"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "new",
+      "description": "write a new skill, from the text in `text`, where every agent on this Mac has it.\nThe text is a whole SKILL.md with a header, such as one you copied: pbpaste | skill-studio new\nWithout NAME the skill is called what the header says. It goes where add puts a skill.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "NAME in the text above"
+          },
+          "text": {
+            "type": "string",
+            "description": "the whole SKILL.md, with its header"
+          },
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "skill",
+      "description": "install or refresh the skill-studio skill so agents can use these commands.\nRun it again after upgrading. It keeps your settings and refuses to overwrite local edits. Start a new agent session to see the skill.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "apply",
+      "description": "make the disk match ~/.agents/wants.toml again, or restore missing skills with --here.\nWith --here, restore missing skills from skills-lock.json, agents.toml and installed npm packages. Have skills or dotagents on PATH. Package discovery uses skills sync --no-remote. --preview lists the skills and sources. A new source, a commit by hash or a suspicious script takes --trust. A source reported for malware also needs --allow-reported-source. One undo takes back the whole restore.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "here": {
+            "type": "boolean",
+            "description": "for this repo alone. For list: only its own skills. For uses and pulls: only sessions in it, with its worktrees, or below this folder"
+          },
+          "allow_reported_source": {
+            "type": "boolean",
+            "description": "allow this command to fetch from sources reported for malware. Use only if you are sure. Any --trust requirement still applies"
+          },
+          "trust": {
+            "type": "boolean",
+            "description": "do it though no skill of its source is on this Mac yet, or though a script in it may hide the code it runs"
+          },
+          "allow_shared": {
+            "type": "boolean",
+            "description": "allow this command to change settings that Git tracks or could not check"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "undo",
+      "description": "take back the newest change, or the one with this ID.\nWith an ID it takes back that change alone: those before and after it stay. skill-studio history shows the IDs, also of changes made with the earlier Skill Studio app.\nOf the changes that keep a whole folder, as remove does, the newest 20 can be taken back. The folders of older ones go to the Trash.\nA change that did not finish is taken back too, or with --let-go closed as it stands: no agent's file is written, and what the change had put aside is kept.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID in the text above"
+          },
+          "let_go": {
+            "type": "boolean",
+            "description": "for a change that did not finish: keep what is on the disk, and close it"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "redo",
+      "description": "make the change again that was taken back last.\nWith an ID it makes that change again and no other, and says why when it cannot.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID in the text above"
+          },
+          "allow_shared": {
+            "type": "boolean",
+            "description": "allow this command to change settings that Git tracks or could not check"
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "print what would change, and change nothing"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "history",
+      "description": "what was changed, newest first, for every skill or one, and whether it stands.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "NAME in the text above"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "only the first N, for history the newest and those that did not finish"
+          },
+          "repo": {
+            "type": "string",
+            "description": "the folder to answer from, as an absolute path. Without it, the one this server was started in"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    }
+  ]
+}

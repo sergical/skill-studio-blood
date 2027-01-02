@@ -1,0 +1,16 @@
+$ skill-studio
+What each agent sees from your home folder (global skills only)
+  Claude Code: 441 on their own, 5 only when asked, 4 off, 0 hidden, 0 broken.
+  Codex: 435 on their own, 6 only when asked, 3 off, 0 hidden, 7 broken.
+  OpenCode: 436 on their own, 9 only when asked, 3 off, 67 hidden, 3 broken.
+  pi: 430 on their own, 5 only when asked, 3 off, 0 hidden, 13 broken.
+  Grok Build: 440 on their own, 5 only when asked, 3 off, 66 hidden, 4 broken.
+  Not known what Claude Code, Codex, OpenCode, pi, Grok Build gave the model: no list written down for this folder.
+Needs you
+  May hide code: build-fonts, scripts/setup.js, line 2. This line may run text that is unpacked beside it. Read the file before anything runs it. (~/.agents/skills/build-fonts)
+  May hide code: image-resize, scripts/setup.js, line 2. This line may run text that is unpacked beside it. Read the file before anything runs it. (~/.agents/skills/image-resize)
+  Broken for pi: build-calendars, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/build-calendars/SKILL.md). To mend it: skill-studio fix build-calendars
+  Broken for Codex and pi: build-emails, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/build-emails/SKILL.md). What to write: skill-studio show build-emails
+  Broken for Codex and pi: clean-calendars, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/clean-calendars/SKILL.md). What to write: skill-studio show clean-calendars
+  and 79 more lines. See all of it with: skill-studio look --json
+Uses, counted 2027-01-02 16:08 on this Mac: 180 skills were used, the first on 2026-12-04. Most sessions: accessibility-check 125, api-docs 71, bug-report 55, changelog 45, code-review 35. Count again with: skill-studio uses

@@ -1,0 +1,8 @@
+$ skill-studio set pdf off --agent codex --preview
+set pdf off --agent codex would change 3 files. Nothing was changed.
+  ~/.agents/wants.toml
+    skills.pdf.codex: not set -> "off"
+  ~/.codex/config.toml
+    skills.config.enabled for the name pdf: not set -> false
+  ~/.agents/skills/pdf/agents/openai.yaml (new file)
+    policy.allow_implicit_invocation: not set -> false

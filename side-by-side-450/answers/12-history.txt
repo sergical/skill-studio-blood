@@ -1,0 +1,48 @@
+$ skill-studio history
+20270102T160825-009  2027-01-02 11:08  update --all  (in effect)
+    audit-maps, build-contracts, check-keys, check-reports, convert-logs, export-schemas, find-invoices, plan-invoices, review-prices, review-surveys, summarize-calendars, summarize-fonts, translate-schemas, audit-meetings, clean-charts, clean-photos, clean-queries, draft-calendars, explain-icons, export-tutorials, find-addresses, merge-tutorials, review-forms, sort-charts, summarize-contracts, trim-icons, audit-invoices, check-icons, compare-budgets, compare-icons, draft-surveys, find-links, plan-photos, summarize-charts, translate-photos, trim-addresses, trim-queries, audit-prices, build-tickets, draft-tutorials, summarize-addresses, summarize-links, summarize-logs, test-calendars for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160820-251  2027-01-02 11:08  update split-tickets  (in effect)
+    split-tickets for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160817-886  2027-01-02 11:08  set release-notes ask  (in effect)
+    release-notes for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160816-290  2027-01-02 11:08  set pdf off --agent codex  (in effect)
+    pdf for Codex
+20270102T160812-730  2027-01-02 11:08  set review-queries off --agent claude  (in effect)
+    review-queries for Claude Code
+20270102T160811-324  2027-01-02 11:08  set code-review ask --agent codex  (in effect)
+    code-review for Codex
+20270102T160809-818  2027-01-02 11:08  set database-migration ask  (in effect)
+    database-migration for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160808-337  2027-01-02 11:08  set plan-tickets ask  (in effect)
+    plan-tickets for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160806-723  2027-01-02 11:08  set sort-tutorials ask  (in effect)
+    sort-tutorials for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160805-163  2027-01-02 11:08  set check-calendars ask  (in effect)
+    check-calendars for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160803-622  2027-01-02 11:08  set color-palette ask  (in effect)
+    color-palette for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160802-145  2027-01-02 11:08  set slides off  (in effect)
+    slides for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160800-536  2027-01-02 11:08  set explain-tutorials off  (in effect)
+    explain-tutorials for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160758-989  2027-01-02 11:07  set plan-fonts off  (in effect)
+    plan-fonts for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160752-879  2027-01-02 11:07  add north/ops test-calendars audit-prices trim-tickets draft-tutorials build-schemas clean-budgets plan-links summarize-schemas compare-fonts export-fonts merge-charts convert-reports sort-maps split-tickets audit-forms sort-surveys review-budgets review-charts build-tickets clean-reports convert-queries build-keys clean-emails find-calendars translate-surveys summarize-links find-fonts explain-budgets summarize-addresses summarize-logs  (in effect)
+    test-calendars, audit-prices, trim-tickets, draft-tutorials, build-schemas, clean-budgets, plan-links, summarize-schemas, compare-fonts, export-fonts, merge-charts, convert-reports, sort-maps, split-tickets, audit-forms, sort-surveys, review-budgets, review-charts, build-tickets, clean-reports, convert-queries, build-keys, clean-emails, find-calendars, translate-surveys, summarize-links, find-fonts, explain-budgets, summarize-addresses, summarize-logs for Claude Code, Codex, OpenCode, pi, Grok Build
+    It cannot be taken back now, because a later change is about the same. Take that back first:
+      update --all (change 20270102T160825-009)
+20270102T160750-794  2027-01-02 11:07  add acme/data trim-budgets sort-keys check-keys merge-contracts check-invoices summarize-fonts audit-tickets review-prices convert-keys audit-schemas audit-maps export-schemas review-photos summarize-forms translate-schemas check-reports sort-links review-surveys review-links test-photos export-photos summarize-calendars split-queries plan-invoices convert-logs audit-charts audit-fonts sort-reports merge-emails trim-links review-schemas test-icons convert-forms build-contracts find-invoices  (in effect)
+    trim-budgets, sort-keys, check-keys, merge-contracts, check-invoices, summarize-fonts, audit-tickets, review-prices, convert-keys, audit-schemas, audit-maps, export-schemas, review-photos, summarize-forms, translate-schemas, check-reports, sort-links, review-surveys, review-links, test-photos, export-photos, summarize-calendars, split-queries, plan-invoices, convert-logs, audit-charts, audit-fonts, sort-reports, merge-emails, trim-links, review-schemas, test-icons, convert-forms, build-contracts, find-invoices for Claude Code, Codex, OpenCode, pi, Grok Build
+    It cannot be taken back now, because a later change is about the same. Take that back first:
+      update --all (change 20270102T160825-009)
+20270102T160748-338  2027-01-02 11:07  add acme/web plan-icons audit-addresses plan-meetings review-calendars clean-charts explain-schemas merge-tutorials draft-forms build-links draft-tickets convert-invoices summarize-contracts check-budgets find-contracts export-links explain-dashboards explain-reports export-prices sort-contracts check-tickets sort-calendars test-meetings test-surveys trim-icons split-forms clean-photos find-surveys review-logs merge-photos review-forms trim-calendars check-logs draft-calendars translate-logs clean-surveys export-tutorials sort-charts draft-emails split-calendars convert-addresses compare-tickets sort-icons explain-emails audit-emails find-prices audit-meetings trim-meetings compare-charts translate-dashboards convert-dashboards translate-links explain-icons review-contracts clean-queries find-addresses  (in effect)
+    plan-icons, audit-addresses, plan-meetings, review-calendars, clean-charts, explain-schemas, merge-tutorials, draft-forms, build-links, draft-tickets, convert-invoices, summarize-contracts, check-budgets, find-contracts, export-links, explain-dashboards, explain-reports, export-prices, sort-contracts, check-tickets, sort-calendars, test-meetings, test-surveys, trim-icons, split-forms, clean-photos, find-surveys, review-logs, merge-photos, review-forms, trim-calendars, check-logs, draft-calendars, translate-logs, clean-surveys, export-tutorials, sort-charts, draft-emails, split-calendars, convert-addresses, compare-tickets, sort-icons, explain-emails, audit-emails, find-prices, audit-meetings, trim-meetings, compare-charts, translate-dashboards, convert-dashboards, translate-links, explain-icons, review-contracts, clean-queries, find-addresses for Claude Code, Codex, OpenCode, pi, Grok Build
+    It cannot be taken back now, because a later change is about the same. Take that back first:
+      update --all (change 20270102T160825-009)
+20270102T160746-435  2027-01-02 11:07  add acme/writing summarize-charts trim-addresses split-contracts sort-addresses translate-calendars export-charts find-links audit-links merge-prices plan-maps compare-icons sort-fonts summarize-reports audit-invoices find-photos sort-budgets draft-surveys plan-charts compare-budgets plan-photos split-photos check-icons merge-icons translate-photos convert-prices test-charts merge-maps review-maps export-forms plan-contracts export-emails summarize-surveys sort-invoices translate-contracts translate-budgets split-links export-meetings trim-forms trim-queries review-addresses  (in effect)
+    summarize-charts, trim-addresses, split-contracts, sort-addresses, translate-calendars, export-charts, find-links, audit-links, merge-prices, plan-maps, compare-icons, sort-fonts, summarize-reports, audit-invoices, find-photos, sort-budgets, draft-surveys, plan-charts, compare-budgets, plan-photos, split-photos, check-icons, merge-icons, translate-photos, convert-prices, test-charts, merge-maps, review-maps, export-forms, plan-contracts, export-emails, summarize-surveys, sort-invoices, translate-contracts, translate-budgets, split-links, export-meetings, trim-forms, trim-queries, review-addresses for Claude Code, Codex, OpenCode, pi, Grok Build
+    It cannot be taken back now, because a later change is about the same. Take that back first:
+      update --all (change 20270102T160825-009)
+20270102T160745-563  2027-01-02 11:07  agents settings on  (in effect)
+    
+To take one back: skill-studio undo ID

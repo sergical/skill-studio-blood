@@ -1,0 +1,29 @@
+$ skill-studio list --problems
+13 of 517 skills from your home folder.
+Uses from 2026-12-04 to 2027-01-02, as counted 2027-01-02 11:08. ? is not known.
+  name                uses  state                   from
+  build-calendars        5  auto                    by hand
+      Broken for pi: build-calendars, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/build-calendars/SKILL.md). To mend it: skill-studio fix build-calendars
+  build-emails           0  auto, ask for OpenCode  by hand
+      Broken for Codex and pi: build-emails, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/build-emails/SKILL.md). What to write: skill-studio show build-emails
+  build-fonts            0  auto                    by hand
+      May hide code: build-fonts, scripts/setup.js, line 2. This line may run text that is unpacked beside it. Read the file before anything runs it. (~/.agents/skills/build-fonts)
+  clean-calendars        0  auto, ask for OpenCode  by hand
+      Broken for Codex and pi: clean-calendars, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/clean-calendars/SKILL.md). What to write: skill-studio show clean-calendars
+  convert-contracts     17  auto                    by hand
+      Broken for pi: convert-contracts, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/convert-contracts/SKILL.md). To mend it: skill-studio fix convert-contracts
+  export-icons           0  auto, ask for OpenCode  by hand
+      Broken for Codex and pi: export-icons, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/export-icons/SKILL.md). What to write: skill-studio show export-icons
+  find-tickets           8  auto                    by hand
+      Broken for pi: find-tickets, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/find-tickets/SKILL.md). To mend it: skill-studio fix find-tickets
+  image-resize           0  auto                    by hand
+      May hide code: image-resize, scripts/setup.js, line 2. This line may run text that is unpacked beside it. Read the file before anything runs it. (~/.agents/skills/image-resize)
+  merge-links            0  auto, ask for OpenCode  by hand
+      Broken for Codex and pi: merge-links, its header, from line 1 of its SKILL.md, has no description (~/.agents/skills/merge-links/SKILL.md). What to write: skill-studio show merge-links
+  merge-logs             0  auto                    by hand
+      Broken for pi: merge-logs, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/merge-logs/SKILL.md). To mend it: skill-studio fix merge-logs
+  pdf                   16  auto                    by hand
+  review-invoices        0  auto                    by hand
+      Broken for pi: review-invoices, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/review-invoices/SKILL.md). To mend it: skill-studio fix review-invoices
+  split-tutorials       10  auto                    by hand
+      Broken for pi: split-tutorials, the text after description: in line 3 of its SKILL.md has a colon in it, and no quotes around it (~/.agents/skills/split-tutorials/SKILL.md). To mend it: skill-studio fix split-tutorials

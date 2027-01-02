@@ -1,0 +1,8 @@
+$ skill-studio add ~/src/skill-kit/skills/meeting-minutes
+meeting-minutes is at ~/.agents/skills/meeting-minutes. With a link at ~/.claude/skills/meeting-minutes.
+  Claude Code: on its own
+  Codex: on its own
+  OpenCode: on its own
+  pi: on its own
+  Grok Build: on its own
+Take it back: skill-studio undo 20270102T160835-195

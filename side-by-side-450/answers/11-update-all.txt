@@ -1,0 +1,97 @@
+$ skill-studio update --all
+Updated 44 skills.
+audit-maps, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+build-contracts, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+check-keys, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+check-reports, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+convert-logs, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+export-schemas, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+find-invoices, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+plan-invoices, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+review-prices, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+review-surveys, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+summarize-calendars, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+summarize-fonts, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+translate-schemas, from commit ecd678f to f83d747 of acme/data
+  SKILL.md: changed
+audit-meetings, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+clean-charts, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+clean-photos, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+clean-queries, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+draft-calendars, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+explain-icons, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+export-tutorials, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+find-addresses, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+merge-tutorials, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+review-forms, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+sort-charts, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+summarize-contracts, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+trim-icons, from commit ebf93ad to a498d05 of acme/web
+  SKILL.md: changed
+audit-invoices, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+check-icons, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+compare-budgets, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+compare-icons, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+draft-surveys, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+find-links, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+plan-photos, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+summarize-charts, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+translate-photos, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+trim-addresses, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+trim-queries, from commit 6b9f6d7 to fedd309 of acme/writing
+  SKILL.md: changed
+audit-prices, from commit 25357fa to a28150c of north/ops
+  SKILL.md: changed
+build-tickets, from commit 25357fa to a28150c of north/ops
+  SKILL.md: changed
+draft-tutorials, from commit 25357fa to a28150c of north/ops
+  SKILL.md: changed
+summarize-addresses, from commit 25357fa to a28150c of north/ops
+  SKILL.md: changed
+summarize-links, from commit 25357fa to a28150c of north/ops
+  SKILL.md: changed
+summarize-logs, from commit 25357fa to a28150c of north/ops
+  SKILL.md: changed
+test-calendars, from commit 25357fa to a28150c of north/ops
+  SKILL.md: changed
+The newest already: audit-charts, audit-fonts, audit-schemas, audit-tickets, check-invoices, convert-forms, convert-keys, export-photos, merge-contracts, merge-emails, review-links, review-photos, review-schemas, sort-keys, sort-links, sort-reports, split-queries, summarize-forms, test-icons, test-photos, trim-budgets, trim-links, audit-addresses, audit-emails, build-links, check-budgets, check-logs, check-tickets, clean-surveys, compare-charts, compare-tickets, convert-addresses, convert-dashboards, convert-invoices, draft-emails, draft-forms, draft-tickets, explain-dashboards, explain-emails, explain-reports, explain-schemas, export-links, export-prices, find-contracts, find-prices, find-surveys, merge-photos, plan-icons, plan-meetings, review-calendars, review-contracts, review-logs, sort-calendars, sort-contracts, sort-icons, split-calendars, split-forms, test-meetings, test-surveys, translate-dashboards, translate-links, translate-logs, trim-calendars, trim-meetings, audit-links, convert-prices, export-charts, export-emails, export-forms, export-meetings, find-photos, merge-icons, merge-maps, merge-prices, plan-charts, plan-contracts, plan-maps, review-addresses, review-maps, sort-addresses, sort-budgets, sort-fonts, sort-invoices, split-contracts, split-links, split-photos, summarize-reports, summarize-surveys, test-charts, translate-budgets, translate-calendars, translate-contracts, trim-forms, audit-forms, build-keys, build-schemas, clean-budgets, clean-emails, clean-reports, compare-fonts, convert-queries, convert-reports, explain-budgets, export-fonts, find-calendars, find-fonts, merge-charts, plan-links, review-budgets, review-charts, sort-maps, sort-surveys, summarize-schemas, translate-surveys, trim-tickets, split-tickets.
+  Claude Code: on its own, at ~/.agents/skills/audit-maps, ~/.agents/skills/build-contracts, ~/.agents/skills/check-keys, ~/.agents/skills/check-reports, ~/.agents/skills/convert-logs, ~/.agents/skills/export-schemas, ~/.agents/skills/find-invoices, ~/.agents/skills/plan-invoices, ~/.agents/skills/review-prices, ~/.agents/skills/review-surveys, ~/.agents/skills/summarize-calendars, ~/.agents/skills/summarize-fonts, ~/.agents/skills/translate-schemas, ~/.agents/skills/audit-meetings, ~/.agents/skills/clean-charts, ~/.agents/skills/clean-photos, ~/.agents/skills/clean-queries, ~/.agents/skills/draft-calendars, ~/.agents/skills/explain-icons, ~/.agents/skills/export-tutorials, ~/.agents/skills/find-addresses, ~/.agents/skills/merge-tutorials, ~/.agents/skills/review-forms, ~/.agents/skills/sort-charts, ~/.agents/skills/summarize-contracts, ~/.agents/skills/trim-icons, ~/.agents/skills/audit-invoices, ~/.agents/skills/check-icons, ~/.agents/skills/compare-budgets, ~/.agents/skills/compare-icons, ~/.agents/skills/draft-surveys, ~/.agents/skills/find-links, ~/.agents/skills/plan-photos, ~/.agents/skills/summarize-charts, ~/.agents/skills/translate-photos, ~/.agents/skills/trim-addresses, ~/.agents/skills/trim-queries, ~/.agents/skills/audit-prices, ~/.agents/skills/build-tickets, ~/.agents/skills/draft-tutorials, ~/.agents/skills/summarize-addresses, ~/.agents/skills/summarize-links, ~/.agents/skills/summarize-logs, ~/.agents/skills/test-calendars
+  Codex: on its own, at ~/.agents/skills/audit-maps, ~/.agents/skills/build-contracts, ~/.agents/skills/check-keys, ~/.agents/skills/check-reports, ~/.agents/skills/convert-logs, ~/.agents/skills/export-schemas, ~/.agents/skills/find-invoices, ~/.agents/skills/plan-invoices, ~/.agents/skills/review-prices, ~/.agents/skills/review-surveys, ~/.agents/skills/summarize-calendars, ~/.agents/skills/summarize-fonts, ~/.agents/skills/translate-schemas, ~/.agents/skills/audit-meetings, ~/.agents/skills/clean-charts, ~/.agents/skills/clean-photos, ~/.agents/skills/clean-queries, ~/.agents/skills/draft-calendars, ~/.agents/skills/explain-icons, ~/.agents/skills/export-tutorials, ~/.agents/skills/find-addresses, ~/.agents/skills/merge-tutorials, ~/.agents/skills/review-forms, ~/.agents/skills/sort-charts, ~/.agents/skills/summarize-contracts, ~/.agents/skills/trim-icons, ~/.agents/skills/audit-invoices, ~/.agents/skills/check-icons, ~/.agents/skills/compare-budgets, ~/.agents/skills/compare-icons, ~/.agents/skills/draft-surveys, ~/.agents/skills/find-links, ~/.agents/skills/plan-photos, ~/.agents/skills/summarize-charts, ~/.agents/skills/translate-photos, ~/.agents/skills/trim-addresses, ~/.agents/skills/trim-queries, ~/.agents/skills/audit-prices, ~/.agents/skills/build-tickets, ~/.agents/skills/draft-tutorials, ~/.agents/skills/summarize-addresses, ~/.agents/skills/summarize-links, ~/.agents/skills/summarize-logs, ~/.agents/skills/test-calendars
+  OpenCode: on its own, at ~/.agents/skills/audit-maps, ~/.agents/skills/build-contracts, ~/.agents/skills/check-keys, ~/.agents/skills/check-reports, ~/.agents/skills/convert-logs, ~/.agents/skills/export-schemas, ~/.agents/skills/find-invoices, ~/.agents/skills/plan-invoices, ~/.agents/skills/review-prices, ~/.agents/skills/review-surveys, ~/.agents/skills/summarize-calendars, ~/.agents/skills/summarize-fonts, ~/.agents/skills/translate-schemas, ~/.agents/skills/audit-meetings, ~/.agents/skills/clean-charts, ~/.agents/skills/clean-photos, ~/.agents/skills/clean-queries, ~/.agents/skills/draft-calendars, ~/.agents/skills/explain-icons, ~/.agents/skills/export-tutorials, ~/.agents/skills/find-addresses, ~/.agents/skills/merge-tutorials, ~/.agents/skills/review-forms, ~/.agents/skills/sort-charts, ~/.agents/skills/summarize-contracts, ~/.agents/skills/trim-icons, ~/.agents/skills/audit-invoices, ~/.agents/skills/check-icons, ~/.agents/skills/compare-budgets, ~/.agents/skills/compare-icons, ~/.agents/skills/draft-surveys, ~/.agents/skills/find-links, ~/.agents/skills/plan-photos, ~/.agents/skills/summarize-charts, ~/.agents/skills/translate-photos, ~/.agents/skills/trim-addresses, ~/.agents/skills/trim-queries, ~/.agents/skills/audit-prices, ~/.agents/skills/build-tickets, ~/.agents/skills/draft-tutorials, ~/.agents/skills/summarize-addresses, ~/.agents/skills/summarize-links, ~/.agents/skills/summarize-logs, ~/.agents/skills/test-calendars
+  pi: on its own, at ~/.agents/skills/audit-maps, ~/.agents/skills/build-contracts, ~/.agents/skills/check-keys, ~/.agents/skills/check-reports, ~/.agents/skills/convert-logs, ~/.agents/skills/export-schemas, ~/.agents/skills/find-invoices, ~/.agents/skills/plan-invoices, ~/.agents/skills/review-prices, ~/.agents/skills/review-surveys, ~/.agents/skills/summarize-calendars, ~/.agents/skills/summarize-fonts, ~/.agents/skills/translate-schemas, ~/.agents/skills/audit-meetings, ~/.agents/skills/clean-charts, ~/.agents/skills/clean-photos, ~/.agents/skills/clean-queries, ~/.agents/skills/draft-calendars, ~/.agents/skills/explain-icons, ~/.agents/skills/export-tutorials, ~/.agents/skills/find-addresses, ~/.agents/skills/merge-tutorials, ~/.agents/skills/review-forms, ~/.agents/skills/sort-charts, ~/.agents/skills/summarize-contracts, ~/.agents/skills/trim-icons, ~/.agents/skills/audit-invoices, ~/.agents/skills/check-icons, ~/.agents/skills/compare-budgets, ~/.agents/skills/compare-icons, ~/.agents/skills/draft-surveys, ~/.agents/skills/find-links, ~/.agents/skills/plan-photos, ~/.agents/skills/summarize-charts, ~/.agents/skills/translate-photos, ~/.agents/skills/trim-addresses, ~/.agents/skills/trim-queries, ~/.agents/skills/audit-prices, ~/.agents/skills/build-tickets, ~/.agents/skills/draft-tutorials, ~/.agents/skills/summarize-addresses, ~/.agents/skills/summarize-links, ~/.agents/skills/summarize-logs, ~/.agents/skills/test-calendars
+  Grok Build: on its own, at ~/.agents/skills/audit-maps, ~/.agents/skills/build-contracts, ~/.agents/skills/check-keys, ~/.agents/skills/check-reports, ~/.agents/skills/convert-logs, ~/.agents/skills/export-schemas, ~/.agents/skills/find-invoices, ~/.agents/skills/plan-invoices, ~/.agents/skills/review-prices, ~/.agents/skills/review-surveys, ~/.agents/skills/summarize-calendars, ~/.agents/skills/summarize-fonts, ~/.agents/skills/translate-schemas, ~/.agents/skills/audit-meetings, ~/.agents/skills/clean-charts, ~/.agents/skills/clean-photos, ~/.agents/skills/clean-queries, ~/.agents/skills/draft-calendars, ~/.agents/skills/explain-icons, ~/.agents/skills/export-tutorials, ~/.agents/skills/find-addresses, ~/.agents/skills/merge-tutorials, ~/.agents/skills/review-forms, ~/.agents/skills/sort-charts, ~/.agents/skills/summarize-contracts, ~/.agents/skills/trim-icons, ~/.agents/skills/audit-invoices, ~/.agents/skills/check-icons, ~/.agents/skills/compare-budgets, ~/.agents/skills/compare-icons, ~/.agents/skills/draft-surveys, ~/.agents/skills/find-links, ~/.agents/skills/plan-photos, ~/.agents/skills/summarize-charts, ~/.agents/skills/translate-photos, ~/.agents/skills/trim-addresses, ~/.agents/skills/trim-queries, ~/.agents/skills/audit-prices, ~/.agents/skills/build-tickets, ~/.agents/skills/draft-tutorials, ~/.agents/skills/summarize-addresses, ~/.agents/skills/summarize-links, ~/.agents/skills/summarize-logs, ~/.agents/skills/test-calendars
+Take it back: skill-studio undo 20270102T160825-009

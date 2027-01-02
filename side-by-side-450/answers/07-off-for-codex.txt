@@ -1,0 +1,10 @@
+$ skill-studio set pdf off --agent codex
+pdf is off for Codex. That is your own setting and goes by name: a skill called pdf is off in every folder, and stays off when it is installed again. No folder or link moved.
+  Claude Code: on its own, at ~/.claude/skills/pdf
+  Codex: off ([[skills.config]] in .codex/config.toml), at ~/.agents/skills/pdf
+  OpenCode: hidden by ~/.agents/skills/pdf, at ~/.claude/skills/pdf
+  OpenCode: on its own, at ~/.agents/skills/pdf
+  pi: on its own, at ~/.agents/skills/pdf
+  Grok Build: broken: Grok Build takes a skill of this name in another agent's folder for one that agent came with, and leaves it out, at ~/.claude/skills/pdf
+  Grok Build: on its own, at ~/.agents/skills/pdf
+Take it back: skill-studio undo 20270102T160816-290

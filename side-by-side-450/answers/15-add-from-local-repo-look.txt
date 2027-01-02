@@ -1,0 +1,2 @@
+$ skill-studio add ~/src/skill-kit
+Nothing was changed, because ~/src/skill-kit holds no SKILL.md, so it is not the folder of a skill.

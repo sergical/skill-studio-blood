@@ -1,0 +1,8 @@
+$ skill-studio history --limit 3
+20270102T160825-009  2027-01-02 11:08  update --all  (taken back, redo makes it again)
+    audit-maps, build-contracts, check-keys, check-reports, convert-logs, export-schemas, find-invoices, plan-invoices, review-prices, review-surveys, summarize-calendars, summarize-fonts, translate-schemas, audit-meetings, clean-charts, clean-photos, clean-queries, draft-calendars, explain-icons, export-tutorials, find-addresses, merge-tutorials, review-forms, sort-charts, summarize-contracts, trim-icons, audit-invoices, check-icons, compare-budgets, compare-icons, draft-surveys, find-links, plan-photos, summarize-charts, translate-photos, trim-addresses, trim-queries, audit-prices, build-tickets, draft-tutorials, summarize-addresses, summarize-links, summarize-logs, test-calendars for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160820-251  2027-01-02 11:08  update split-tickets  (in effect)
+    split-tickets for Claude Code, Codex, OpenCode, pi, Grok Build
+20270102T160817-886  2027-01-02 11:08  set release-notes ask  (in effect)
+    release-notes for Claude Code, Codex, OpenCode, pi, Grok Build
+To take one back: skill-studio undo ID

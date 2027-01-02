@@ -1,0 +1,16 @@
+$ skill-studio outdated
+45 skills with a newer version. Of 5 sources, 4 moved on and 1 not known.
+acme/data, by Skill Studio, installed ecd678f: moved on, the newest is f83d747
+    Newer: audit-maps, build-contracts, check-keys, check-reports, convert-logs, export-schemas, find-invoices, plan-invoices, review-prices, review-surveys, summarize-calendars, summarize-fonts, translate-schemas
+    The same: audit-charts, audit-fonts, audit-schemas, audit-tickets, check-invoices and 17 more
+acme/web, by Skill Studio, installed ebf93ad: moved on, the newest is a498d05
+    Newer: audit-meetings, clean-charts, clean-photos, clean-queries, draft-calendars, explain-icons, export-tutorials, find-addresses, merge-tutorials, review-forms, sort-charts, summarize-contracts, trim-icons
+    The same: audit-addresses, audit-emails, build-links, check-budgets, check-logs and 37 more
+acme/writing, by Skill Studio, installed 6b9f6d7: moved on, the newest is fedd309
+    Newer: audit-invoices, check-icons, compare-budgets, compare-icons, draft-surveys, find-links, plan-photos, summarize-charts, translate-photos, trim-addresses, trim-queries
+    The same: audit-links, convert-prices, export-charts, export-emails, export-forms and 24 more
+north/ops, by Skill Studio, installed 25357fa: moved on, the newest is a28150c
+    Newer: audit-prices, build-tickets, draft-tutorials, split-tickets, summarize-addresses, summarize-links, summarize-logs, test-calendars
+    The same: audit-forms, build-keys, build-schemas, clean-budgets, clean-emails and 17 more
+tools@shop, by Claude Code's plugins: not known. Its marketplace's list on this Mac does not say where it is.
+To update them: skill-studio update --all

@@ -1,0 +1,10 @@
+$ skill-studio update split-tickets
+Updated 1 skill.
+split-tickets, from commit 25357fa to a28150c of north/ops
+  SKILL.md: changed
+  Claude Code: on its own
+  Codex: on its own
+  OpenCode: on its own
+  pi: on its own
+  Grok Build: on its own
+Take it back: skill-studio undo 20270102T160820-251
