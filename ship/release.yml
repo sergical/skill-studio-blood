@@ -53,12 +53,7 @@ jobs:
         run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$MAIN"
 
       - name: Get Blood
-        run: |
-          mkdir -p .toolchain/blood/default .toolchain/blood/bin
-          curl -fsSL -o "$RUNNER_TEMP/blood.tar.gz" https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-macos-arm64.tar.gz
-          echo "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
-          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C .toolchain/blood/default
-          ln -s ../default/blood .toolchain/blood/bin/blood
+        run: ship/get-blood.sh
 
       - name: Put the certificate in a keychain
         env:

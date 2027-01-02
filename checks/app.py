@@ -3,6 +3,7 @@
 
     checks/app.py                    after ship/build.sh: makes the lists with throwaway keys, and tries what has to stop them
     checks/app.py --release FOLDER   the files of a release, which have their lists. Changes nothing
+    checks/app.py --trial FOLDER     the files of a version for trying, which is offered to nobody and so has no lists. Changes nothing
     checks/app.py ... --open         opens the app too, on a home of its own, until it has read the skill there. A window comes up
 
 Everything is written to a temporary folder and out/ship, but for one file: macOS keeps where the window was in the real
@@ -24,9 +25,10 @@ import lists
 
 ask = argparse.ArgumentParser()
 ask.add_argument("--release", type=Path)
+ask.add_argument("--trial", type=Path)
 ask.add_argument("--open", action="store_true")
 a = ask.parse_args()
-ship = (a.release or root / "out/ship").resolve()
+ship = (a.release or a.trial or root / "out/ship").resolve()
 top = Path(os.path.realpath(tempfile.mkdtemp()))
 home = top / "home"
 home.mkdir()
@@ -198,7 +200,38 @@ def machine_code(app):
     return [p for p in sorted(app.rglob("*")) if p.is_file() and not p.is_symlink() and p.read_bytes()[:4] in (b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe")]
 
 
-def look(old_list, old_key):
+def look_at_lists(info, version, number, program, old_list, old_key):
+    new, cast, cask = json.loads((ship / "latest-macos15.json").read_text()), ship / "appcast.xml", (ship / "skill-studio.rb").read_text()
+    item = xml.parse(cast).find("channel/item")
+    enclosure = item.find("enclosure").attrib
+    at = f"https://github.com/sergical/skill-studio/releases/download/v{version}/"
+    places = {"latest-macos15.json": new["version"], "appcast.xml": item.findtext(f"{lists.SPARKLE}shortVersionString"), "Homebrew": re.search(r'version "(.+)"', cask)[1]}
+    check("the lists name that version and number", set(places.values()) == {version} and item.findtext(f"{lists.SPARKLE}version") == number, places)
+    archive, for_sparkle = ship / lists.ARCHIVE, ship / lists.FOR_SPARKLE
+    changed = top / "changed.xml"
+    changed.write_bytes(cast.read_bytes().replace(b"<title>", b"<title>x", 1))
+    check("appcast.xml is signed with the key that the app knows, and not after a change",
+          lists.appcast_right(info["SUPublicEDKey"], cast) and not lists.appcast_right(info["SUPublicEDKey"], changed))
+    check("appcast.xml has the right signature, size and address of its file, and names the app and macOS 15",
+          lists.signed_by(info["SUPublicEDKey"], enclosure[f"{lists.SPARKLE}edSignature"], for_sparkle) and int(enclosure["length"]) == for_sparkle.stat().st_size and enclosure["url"] == at + for_sparkle.name
+          and xml.parse(cast).findtext(f"channel/{lists.SPARKLE}bundleIdentifier") == info["CFBundleIdentifier"] == lists.ID
+          and item.findtext(f"{lists.SPARKLE}minimumSystemVersion") == "15.0", enclosure)
+    check("latest-macos15.json has the right signature and address, for both chips",
+          set(new["platforms"]) == {"darwin-aarch64", "darwin-x86_64"} and all(p["url"] == at + archive.name and lists.minisign_right(old_key, p["signature"], archive, version) for p in new["platforms"].values()), new)
+    check("that signature holds the version, and is wrong for another one", not lists.minisign_right(old_key, new["platforms"]["darwin-aarch64"]["signature"], archive, "99.0.0"))
+    cut = top / "cut.tar.gz"
+    cut.write_bytes(archive.read_bytes()[:-1] + b"x")
+    check("both signatures are wrong for a changed archive", not lists.signed_by(info["SUPublicEDKey"], enclosure[f"{lists.SPARKLE}edSignature"], cut)
+          and not lists.minisign_right(old_key, new["platforms"]["darwin-aarch64"]["signature"], cut, version))
+    check("latest.json is the one of the last release of the old app, to the byte", (ship / "latest.json").read_bytes() == old_list.read_bytes())
+
+    check("the checksum for Homebrew is that of the disk image", re.search(r'sha256 "(.+)"', cask)[1] == hashlib.sha256((ship / "Skill-Studio.dmg").read_bytes()).hexdigest())
+    links = re.search(r'binary "#\{appdir\}/(.+)"', cask)[1]
+    check("Homebrew links the command to the program in the app", top / "app" / links == program, links)
+
+
+def look(old_list=None, old_key=None):
+    """The app and, with `old_list`, the lists beside it."""
     with tarfile.open(ship / lists.ARCHIVE) as tar:
         tar.extractall(top / "app", filter="tar")
     app = top / "app/Skill Studio.app"
@@ -222,16 +255,10 @@ def look(old_list, old_key):
 
     version = re.search(r'^const VERSION: str = "(.+)"', (root / "core/app/app.blood").read_text(), re.M)[1]
     number = out(root / "ship/build.sh", "number", version)
-    new, cast, cask = json.loads((ship / "latest-macos15.json").read_text()), ship / "appcast.xml", (ship / "skill-studio.rb").read_text()
-    item = xml.parse(cast).find("channel/item")
-    enclosure = item.find("enclosure").attrib
-    at = f"https://github.com/sergical/skill-studio/releases/download/v{version}/"
     places = {
-        "app": info["CFBundleShortVersionString"], "latest-macos15.json": new["version"], "appcast.xml": item.findtext(f"{lists.SPARKLE}shortVersionString"),
-        "Homebrew": re.search(r'version "(.+)"', cask)[1],
+        "app": info["CFBundleShortVersionString"],
         **{f"program, {chip}": out("arch", f"-{chip}", program, "--version").split()[-1] for chip in (["arm64"] if os.uname().machine == "arm64" else []) + ["x86_64"]}}
-    check(f"version {version} in every place", set(places.values()) == {version}, places)
-    check(f"number {number} in the app and in its list", info["CFBundleVersion"] == item.findtext(f"{lists.SPARKLE}version") == number, info["CFBundleVersion"])
+    check(f"version {version} in the app and its program, and number {number}", set(places.values()) == {version} and info["CFBundleVersion"] == number, (places, info["CFBundleVersion"]))
     numbers = [out(root / "ship/build.sh", "number", v) for v in ("0.6.0-rc.1", "0.6.0-rc.12", "0.6.0", "0.6.1-rc.1", "0.6.1", "0.10.0", "1.0.0")]
     check("numbers grow with the version", numbers == ["5999.1", "5999.12", "6000", "6000.1", "6001", "10000", "1000000"], numbers)
     odd = [v for v in ("0.6", "0.6.0-beta", "0.6.1000", "v0.6.0") if run(root / "ship/build.sh", "number", v)[0] == 0]
@@ -242,27 +269,8 @@ def look(old_list, old_key):
     check("Sparkle's strict settings are on", not loose and not info.get("SUEnableSystemProfiling") and "NSAppTransportSecurity" not in info, loose)
     check("the app reads its list from the newest release", info["SUFeedURL"] == "https://github.com/sergical/skill-studio/releases/latest/download/appcast.xml", info["SUFeedURL"])
 
-    archive, for_sparkle = ship / lists.ARCHIVE, ship / lists.FOR_SPARKLE
-    changed = top / "changed.xml"
-    changed.write_bytes(cast.read_bytes().replace(b"<title>", b"<title>x", 1))
-    check("appcast.xml is signed with the key that the app knows, and not after a change",
-          lists.appcast_right(info["SUPublicEDKey"], cast) and not lists.appcast_right(info["SUPublicEDKey"], changed))
-    check("appcast.xml has the right signature, size and address of its file, and names the app and macOS 15",
-          lists.signed_by(info["SUPublicEDKey"], enclosure[f"{lists.SPARKLE}edSignature"], for_sparkle) and int(enclosure["length"]) == for_sparkle.stat().st_size and enclosure["url"] == at + for_sparkle.name
-          and xml.parse(cast).findtext(f"channel/{lists.SPARKLE}bundleIdentifier") == info["CFBundleIdentifier"] == lists.ID
-          and item.findtext(f"{lists.SPARKLE}minimumSystemVersion") == "15.0", enclosure)
-    check("latest-macos15.json has the right signature and address, for both chips",
-          set(new["platforms"]) == {"darwin-aarch64", "darwin-x86_64"} and all(p["url"] == at + archive.name and lists.minisign_right(old_key, p["signature"], archive, version) for p in new["platforms"].values()), new)
-    check("that signature holds the version, and is wrong for another one", not lists.minisign_right(old_key, new["platforms"]["darwin-aarch64"]["signature"], archive, "99.0.0"))
-    cut = top / "cut.tar.gz"
-    cut.write_bytes(archive.read_bytes()[:-1] + b"x")
-    check("both signatures are wrong for a changed archive", not lists.signed_by(info["SUPublicEDKey"], enclosure[f"{lists.SPARKLE}edSignature"], cut)
-          and not lists.minisign_right(old_key, new["platforms"]["darwin-aarch64"]["signature"], cut, version))
-    check("latest.json is the one of the last release of the old app, to the byte", (ship / "latest.json").read_bytes() == old_list.read_bytes())
-
-    check("the checksum for Homebrew is that of the disk image", re.search(r'sha256 "(.+)"', cask)[1] == hashlib.sha256((ship / "Skill-Studio.dmg").read_bytes()).hexdigest())
-    links = re.search(r'binary "#\{appdir\}/(.+)"', cask)[1]
-    check("Homebrew links the command to the program in the app", top / "app" / links == program, links)
+    if old_list:
+        look_at_lists(info, version, number, program, old_list, old_key)
     disk = top / "disk"
     out("hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", disk, ship / "Skill-Studio.dmg")
     try:
@@ -325,6 +333,8 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))  # so that what it
 try:
     if a.release:
         app = look(root / "ship/latest.json", (root / "ship/tauri.pub").read_text())
+    elif a.trial:
+        app = look()
     else:
         may_be_newest()
         app = look(*make_lists())

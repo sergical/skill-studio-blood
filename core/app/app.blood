@@ -2,7 +2,7 @@
 namespace app
 
 /// Goes up with a release, together with the version of the window.
-const VERSION: str = "0.0.1"
+const VERSION: str = "0.6.0-rc.1"
 
 /// How long a command that writes waits for another one to end.
 const WAIT: i64 = 2
