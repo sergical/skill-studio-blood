@@ -24,7 +24,7 @@ struct AgentChoices: View {
                     choices(saved)
                     permission(saved)
                     if setup.editing { connections(saved) }
-                    if setup.editing { AppChoices(draft: $draft, updates: settings.updates) }
+                    if setup.editing { AppChoices(draft: $draft, updates: settings.updates, crashes: settings.crashes) }
                 } else if setup.problem == nil {
                     ProgressView("Looking for agents…").frame(maxWidth: .infinity)
                 }
@@ -173,10 +173,11 @@ struct AgentChoices: View {
     }
 }
 
-/// What the app keeps for itself: colors, the editor and new versions.
+/// What the app keeps for itself: colors, the editor, new versions and crash reports.
 private struct AppChoices: View {
     @Binding var draft: AppSettings.Choices
     let updates: Updates
+    let crashes: CrashReports
     /// The apps that say they open Markdown. The one that was chosen by hand may not say so.
     @State private var editors = NSWorkspace.shared.urlsForApplications(toOpen: AppSettings.markdown)
 
@@ -208,11 +209,22 @@ private struct AppChoices: View {
                             .accessibilityLabel("Look for new versions")
                     }
                 }
+                if crashes.isOffered {
+                    Divider()
+                    row("Send crash reports") {
+                        Toggle("Send crash reports", isOn: $draft.sendsCrashes).toggleStyle(.switch).controlSize(.small)
+                            .accessibilityLabel("Send crash reports")
+                    }
+                }
             }
             .padding(.horizontal, 14)
             .card()
             if updates.canLookByItself {
                 Text("A new version is installed only when you press Update and Restart.").font(.callout).foregroundStyle(.secondary)
+            }
+            if crashes.isOffered {
+                Text("A crash report has the place in our code where it stopped, the versions of Skill Studio and macOS, and the kind of chip. Nothing about you or your skills.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

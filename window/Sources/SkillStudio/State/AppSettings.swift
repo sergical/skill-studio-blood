@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import UniformTypeIdentifiers
 
-/// What the window keeps for itself on this Mac: how it looks, what opens a skill, and whether it looks for new versions.
+/// What the window keeps for itself on this Mac: how it looks, what opens a skill, whether it looks for new versions, and whether it sends crash reports.
 /// It is in macOS's settings of the app, not with the choices about agents, which every window and command shares.
 @Observable
 final class AppSettings {
@@ -31,24 +31,27 @@ final class AppSettings {
         /// The app that opens a skill. Nothing for the one that the Mac uses for Markdown.
         var editor: URL?
         var looksForVersions: Bool
+        var sendsCrashes: Bool
     }
 
     let updates: Updates
+    let crashes: CrashReports
     private(set) var choices: Choices
     /// Why a skill did not open.
     var problem: String?
 
-    init(updates: Updates) {
-        self.updates = updates
+    init(updates: Updates, crashes: CrashReports = .init()) {
+        (self.updates, self.crashes) = (updates, crashes)
         let kept = UserDefaults.standard
         choices = Choices(look: kept.string(forKey: "look").flatMap(Look.init) ?? .system, editor: kept.string(forKey: "editor").map { URL(filePath: $0) },
-                          looksForVersions: updates.looksByItself)
+                          looksForVersions: updates.looksByItself, sendsCrashes: crashes.isOn)
     }
 
     func start() { NSApp.appearance = choices.look.appearance }
 
     func keep(_ new: Choices) {
         if new.looksForVersions != choices.looksForVersions { updates.looksByItself = new.looksForVersions }
+        crashes.isOn = new.sendsCrashes
         choices = new
         UserDefaults.standard.set(new.look.rawValue, forKey: "look")
         UserDefaults.standard.set(new.editor?.path, forKey: "editor")

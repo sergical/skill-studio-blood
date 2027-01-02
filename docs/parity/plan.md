@@ -340,7 +340,7 @@ This is what a person of the earlier app may still look for:
 
 | What | How it stands |
 |---|---|
-| Crash reports | Chosen below (choice 4), and not built: they need a project at Sentry |
+| A way to switch crash reports on from the terminal | Left out. The switch is in the window, which also sends those of the command inside the app. A command from npm sends none |
 | A signed app that people can download, and the last version of the earlier app that leads to it | Written down in [ship-app.md](ship-app.md), and waits for Sergiy |
 | A note that the repo a skill is from is a fork and behind its original | Left out. Git does not say what a repo was forked from, so each look would have to ask GitHub about every source |
 | A note when an editor saved into a file that a change had put aside | Left out. The file stays in the folder of that change, and nothing is lost |

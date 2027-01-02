@@ -1,0 +1,204 @@
+{"app_name": "skill-studio", "timestamp": "2027-01-01 21:30:34.00 -0500", "app_version": "", "slice_uuid": "0eadf357-207b-3cae-adef-a912581c3ee2", "build_version": "", "platform": 1, "share_with_app_devs": 0, "is_first_party": 1, "bug_type": "309", "os_version": "macOS 27.3.1 (26C91)", "roots_installed": 0, "incident_id": "SECRET-incident", "name": "skill-studio"}
+{
+ "uptime": 330000,
+ "procRole": "Unspecified",
+ "version": 2,
+ "userID": "SECRET-userID",
+ "deployVersion": 210,
+ "modelCode": "SECRET-modelCode",
+ "coalitionID": 1,
+ "osVersion": {
+  "train": "macOS 27.3.1",
+  "build": "26C91",
+  "releaseType": "User"
+ },
+ "captureTime": "2027-01-01 21:30:34.2844 -0500",
+ "codeSigningMonitor": 2,
+ "incident": "SECRET-incident",
+ "pid": 1,
+ "translated": false,
+ "cpuType": "ARM-64",
+ "procLaunch": "2027-01-01 21:30:32.6449 -0500",
+ "procStartAbsTime": 8133256919023,
+ "procExitAbsTime": 8133293960180,
+ "procName": "skill-studio",
+ "procPath": "/Users/SECRET-person/Applications/Skill Studio.app/Contents/Helpers/skill-studio",
+ "parentProc": "SECRET-parentProc",
+ "parentPid": 1,
+ "coalitionName": "SECRET-coalitionName",
+ "crashReporterKey": "SECRET-crashReporterKey",
+ "chargingStatus": {
+  "externalSourceConnected": true
+ },
+ "developerMode": 1,
+ "responsiblePid": 1,
+ "responsibleProc": "SECRET-responsibleProc",
+ "codeSigningID": "SECRET-codeSigningID",
+ "codeSigningTeamID": "",
+ "codeSigningFlags": 570503953,
+ "codeSigningValidationCategory": 10,
+ "codeSigningTrustLevel": 4294967295,
+ "codeSigningAuxiliaryInfo": "SECRET-codeSigningAuxiliaryInfo",
+ "instructionByteStream": "SECRET-instructionByteStream",
+ "bootSessionUUID": "SECRET-bootSessionUUID",
+ "sip": "enabled",
+ "exception": {
+  "codes": "0x0000000000000000, 0x0000000000000000",
+  "rawCodes": [
+   0,
+   0
+  ],
+  "type": "EXC_CRASH",
+  "signal": "SIGSEGV"
+ },
+ "faultingThread": 0,
+ "threads": [
+  {
+   "triggered": true,
+   "id": 1,
+   "queue": "com.apple.main-thread",
+   "frames": [
+    {
+     "imageOffset": 38480,
+     "symbol": "__pthread_kill",
+     "symbolLocation": 8,
+     "imageIndex": 1
+    },
+    {
+     "imageOffset": 26976,
+     "symbol": "pthread_kill",
+     "symbolLocation": 296,
+     "imageIndex": 2
+    },
+    {
+     "imageOffset": 273340,
+     "symbol": "raise",
+     "symbolLocation": 32,
+     "imageIndex": 3
+    },
+    {
+     "imageOffset": 7526424,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 16708,
+     "symbol": "_sigtramp",
+     "symbolLocation": 56,
+     "imageIndex": 4
+    },
+    {
+     "imageOffset": 7281004,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 7123124,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 6857220,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 4856768,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 5122416,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 1967256,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 1541520,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 7060956,
+     "symbol": "main",
+     "symbolLocation": 80,
+     "imageIndex": 0
+    },
+    {
+     "imageOffset": 204688,
+     "symbol": "start",
+     "symbolLocation": 6652,
+     "imageIndex": 5
+    }
+   ]
+  }
+ ],
+ "usedImages": [
+  {
+   "source": "P",
+   "arch": "arm64",
+   "base": 4340383744,
+   "size": 8388608,
+   "uuid": "0eadf357-207b-3cae-adef-a912581c3ee2",
+   "path": "/Users/SECRET-person/Applications/Skill Studio.app/Contents/Helpers/skill-studio",
+   "name": "skill-studio"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6637682688,
+   "size": 256772,
+   "uuid": "f70dbc7e-c99b-3321-be30-bec88573c2c2",
+   "path": "/usr/lib/system/libsystem_kernel.dylib",
+   "name": "libsystem_kernel.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6637940736,
+   "size": 51372,
+   "uuid": "f7df6363-84dc-3921-bb96-180ac3b85c41",
+   "path": "/usr/lib/system/libsystem_pthread.dylib",
+   "name": "libsystem_pthread.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6638067712,
+   "size": 535812,
+   "uuid": "1073f573-2c72-3b53-9ce3-d1eaab29ce72",
+   "path": "/usr/lib/system/libsystem_c.dylib",
+   "name": "libsystem_c.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6722220032,
+   "size": 38228,
+   "uuid": "145f116b-0c43-33ec-84b4-78d556d88b14",
+   "path": "/usr/lib/system/libsystem_platform.dylib",
+   "name": "libsystem_platform.dylib"
+  },
+  {
+   "source": "P",
+   "arch": "arm64e",
+   "base": 6636892160,
+   "size": 787528,
+   "uuid": "a78f36bc-f394-3f6a-b97e-83107986d2ac",
+   "path": "/usr/lib/dyld",
+   "name": "dyld"
+  },
+  {
+   "size": 0,
+   "source": "A",
+   "base": 0,
+   "uuid": "00000000-0000-0000-0000-000000000000"
+  }
+ ],
+ "logWritingSignature": "SECRET-logWritingSignature",
+ "roots_installed": 0,
+ "bug_type": "309",
+ "trmStatus": 1,
+ "trialInfo": "SECRET-trialInfo",
+ "asi": {
+  "libsystem_c.dylib": [
+   "SECRET-message with /Users/SECRET-person/.agents/skills/SECRET-skill"
+  ]
+ }
+}

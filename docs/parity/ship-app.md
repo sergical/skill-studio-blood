@@ -82,11 +82,12 @@ I found no way without it that is as safe: 0.5.6 sends no macOS version, and its
 
 ## Order at the first release
 
-1. Make the Sparkle key, store it as the secret `SPARKLE_PRIVATE_KEY`, and keep a copy elsewhere.
-2. Publish 0.5.7 and try it. Put its `latest.json` into `ship/`.
-3. Merge step 38, `mcp`: when a person connects their agents, 0.5.6 writes `npx -y skill-studio@latest mcp` into the agents' settings, so
+1. Make the Sparkle key, store it as the secret `SPARKLE_PRIVATE_KEY`, and keep a copy elsewhere. Done on 1 January 2027, but for the copy outside this Mac.
+2. `v0.6.0-rc.1` as a pre-release on GitHub alone, which nobody is offered: signed, checked by Apple, opened on both kinds of Mac. See
+   [A version for trying](../../ship/README.md#a-version-for-trying).
+3. Publish 0.5.7 and try it. Put its `latest.json` into `ship/`.
+4. Merge step 38, `mcp`: when a person connects their agents, 0.5.6 writes `npx -y skill-studio@latest mcp` into the agents' settings, so
    the first release has to have that command.
-4. `v0.6.0-rc.1` as a pre-release, which nobody is offered: signed, checked by Apple, opened on both kinds of Mac.
 5. `v0.6.0`.
 
 ## What can go wrong for a person

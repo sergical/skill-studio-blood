@@ -77,14 +77,22 @@ If the Apple team changes at the same time, no app can update itself any more: e
    place of `.github/workflows/release.yml`. The name must stay: npm trusts that file name.
 3. **Eight secrets there.** Today's release has seven under the same names: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`,
    `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`, `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-   The new one is `SPARKLE_PRIVATE_KEY`. Sparkle's own tool makes that key and keeps it in the keychain. After `ship/build.sh` it is
+   The new one is `SPARKLE_PRIVATE_KEY`, there since 1 January 2027, with a copy in the keychain of the owner's Mac as "Skill Studio Sparkle key". Sparkle's own tool makes that key and keeps it in the keychain. After `ship/build.sh` it is
    there: `cd window/.build/artifacts/sparkle/Sparkle/bin`, then `./generate_keys` prints the public key, which goes into
    `ship/sparkle.pub`, and `./generate_keys -x FILE` writes the private one, which goes into the secret. Delete that file, and keep a
    copy of the key outside this Mac: see "If a key is lost".
 4. **The last Rust release, 0.5.7**, as [ship-app.md](../docs/parity/ship-app.md) describes it. Its `latest.json` goes into this folder.
 5. **Step 38, `skill-studio mcp`.** Agents that were connected in the old app start it from npm.
-6. **Open: does the window build with Xcode 26.3?** The release machine has it, and the window was built with 27.3 only. This proves it
-   there, with no account: `DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer ship/build.sh`
+6. **The machine**: `release.yml` still names Xcode 26.3, with which the window was never built. [Package](../.github/workflows/package.yml)
+   builds it with 27.3 on `xcode-27`. Take that one.
 7. **On npmjs.com, `skill-studio`** must name that repo and `release.yml` as trusted publisher. Today's release needs the same.
-8. **A first tag for trying**, `v0.6.0-rc.1`, with `0.6.0-rc.1` in `VERSION`. It becomes a pre-release on GitHub and `next` on npm, so
-   nobody gets it by accident.
+
+## A version for trying
+
+`v0.6.0-rc.1` and the like need none of the steps above but 3: they are a pre-release on GitHub alone, not on npm, and no app and no
+link offers them. They have no lists for the updaters. In sergical/skill-studio,
+[release-trial.yml](https://github.com/sergical/skill-studio/blob/main/.github/workflows/release-trial.yml) builds one from a commit of this repo:
+
+1. Put `0.6.0-rc.N` in `VERSION`, and merge to `beta`. [Package](../.github/workflows/package.yml) has to pass.
+2. Put the commit into `BLOOD_COMMIT` in that workflow, and merge.
+3. Push the tag `v0.6.0-rc.N` from its `main`.

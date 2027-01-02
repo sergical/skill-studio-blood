@@ -83,6 +83,7 @@ private final class Delegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         updates.start()
+        Task { await settings.crashes.send() }
         NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [browser] event in
             guard [3, 4].contains(event.buttonNumber), event.window?.isKeyWindow == true,
                   event.window?.sheetParent == nil, event.window?.attachedSheet == nil else { return event }

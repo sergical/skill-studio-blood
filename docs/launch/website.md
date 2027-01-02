@@ -28,6 +28,6 @@ Set up Skill Studio for me. It shows which skills each coding agent on this Mac 
 | `install-pack`, `export-pack` | `add owner/repo`, `show`'s line to share, `export` |
 | `cli` | From `skill-studio help` |
 | `mcp`, `agent-setup` | `agents connect`, the prompt above. No `dry_run`: each tool that changes something takes `preview` |
-| `privacy` | No telemetry. What goes online, as in the [README](readme.md#what-goes-online) |
+| `privacy` | No telemetry. Crash reports only if you switch them on. What goes online, as in the [README](readme.md#what-goes-online) |
 | `troubleshooting` | Write again from the questions that come in |
 | New | [Coming from 0.5](coming-from-0.5.md) |

@@ -46,6 +46,8 @@ skill-studio undo
 
 Nothing about you or your skills: no account, no tracking. The app asks GitHub for new versions. `find` sends your search words to our server, which asks skills.sh. `add`, `update`, `outdated` and `apply --here` ask the git servers your skills come from.
 
+Crash reports are off until you switch them on in the app's Settings. One holds the place in our code where it stopped, the versions of Skill Studio and macOS, and the kind of chip. No message, path or skill name is in it. It goes to Sentry.
+
 ## License
 
 [MIT](LICENSE)

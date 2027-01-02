@@ -70,7 +70,7 @@ use, and this repo has no git remote to release from.
 | Add, pause and remove project folders, also `*` patterns | merge: projects from agent history, plus one list in the choices file; drop patterns | Settings → Manage Repos uses `repo`, `repo add` and `repo hide`. The picker opens a repo with `--repo` | S |
 | Offer skills from other MCP servers (experimental) | drop | missing | L |
 | Choose the editor that opens a skill | keep: Mac default or one chosen app. `$EDITOR` is mostly a program for a terminal, which the window does not have | done, Settings and Skill → Open in Editor | S |
-| Privacy switch, and `telemetry on, off, status` | **ask** (choice 2) | missing; nothing is sent | S |
+| Privacy switch, and `telemetry on, off, status` | **ask** (choice 2) | done as a switch in Settings, off at first. Only crash reports are sent | S |
 | Send written feedback from the app, command or agent | keep the outcome; until choice 2 is made, open a GitHub issue page | done, Help → Send Feedback | S |
 | See version and what's new | keep | missing: no `--version` | S |
 

@@ -14,8 +14,9 @@ app="$out/Skill Studio.app"
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 
 command_line() {
-    for chip in arm64 x64; do blood build app.main --target "macos-$chip" -o "$stage/$chip"; done
+    for chip in arm64 x64; do blood build app.main --symbols --target "macos-$chip" -o "$stage/$chip"; done
     lipo -create "$stage/arm64" "$stage/x64" -output "$out/skill-studio"
+    mkdir "$out/symbols"; cp "$out/skill-studio" "$out/symbols/" # with the names of its functions, for crash reports
     strip -x "$out/skill-studio"
     sign "$out/skill-studio"
     codesign --verify --strict "$out/skill-studio"
@@ -50,6 +51,7 @@ mac_app() {
 
     build=$(number "$version")
     bundle "$app" "$out/skill-studio" "$version" "$build" "$window/.build" --arch arm64 --arch x86_64
+    dsymutil "$(swift build "${swift_quiet[@]}" --scratch-path "$window/.build" -c release --show-bin-path --arch arm64 --arch x86_64)/SkillStudio" -o "$out/symbols/SkillStudio.dSYM"
 
     put() { plutil -replace "$@" "$plist"; }
     put CFBundleIdentifier -string com.skillstudio.app
@@ -64,6 +66,8 @@ mac_app() {
     put SUAllowsAutomaticUpdates -bool false
     put SUEnableAutomaticChecks -bool true
     put SUScheduledCheckInterval -integer 14400
+    # Where crash reports go, when a person has switched them on. A test build has no address and no switch. The key in it is a public one.
+    [ "${SIGN_AS:--}" = - ] || put CrashReportAddress -string https://e33870286a3a816b6b0301baf4e554b7@o4505994951065600.ingest.us.sentry.io/4512705212579840
     sign_bundle "$app"
 }
 
