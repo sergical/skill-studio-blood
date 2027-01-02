@@ -19,7 +19,7 @@ function show(tab) {
     if (on) panel.scrollLeft = (panel.scrollWidth - panel.clientWidth) * (panel.dataset.from ?? 0);
   }
 }
-addEventListener("load", () => show(tabs[0]));
+addEventListener("load", () => show(tabs.find((tab) => tab.tabIndex === 0)));
 tabs.forEach((tab, at) => {
   tab.onclick = () => show(tab);
   tab.onkeydown = (event) => {
@@ -42,6 +42,7 @@ const past = [];
 const grid = $(".grid");
 const said = $("#said");
 const undo = $("#undo");
+const why = $("#why");
 const drawn = {};
 const button = (press) => {
   const made = document.createElement("button");
@@ -54,6 +55,7 @@ function change(skill, to, words) {
   past.push([skill, skills[skill], forAll[skill]]);
   skills[skill] = to;
   said.textContent = `skill-studio ${words}`;
+  why.textContent = "";
   draw();
 }
 function draw() {
@@ -86,7 +88,8 @@ for (const skill of Object.keys(skills)) {
         let to = NEXT[skills[skill][at]];
         const cannot = id === "claude" && to === "auto" && forAll[skill] !== "auto";
         if (cannot) to = "ask";
-        change(skill, skills[skill].with(at, to), `set ${skill} ${to} --agent ${id}${cannot ? "  # no Auto for it alone" : ""}`);
+        change(skill, skills[skill].with(at, to), `set ${skill} ${to} --agent ${id}`);
+        if (cannot) why.textContent = "Claude Code skipped Auto: it has that only when all agents do.";
       }),
     ),
   ];
@@ -97,6 +100,7 @@ undo.onclick = () => {
   const [skill, wants, all] = past.pop();
   [skills[skill], forAll[skill]] = [wants, all];
   said.textContent = "skill-studio undo";
+  why.textContent = "";
   draw();
 };
 draw();

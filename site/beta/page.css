@@ -89,6 +89,7 @@ h2 { font: 500 34px/1.1 var(--cond); letter-spacing: .03em; text-transform: uppe
 .cols > div:first-child p + p { margin-top: 14px; }
 .note, .hint { font-size: 14px; line-height: 1.6; color: var(--soft); max-width: 68ch; text-wrap: pretty; }
 .note { margin-top: 24px; }
+#why { min-height: 1.6em; margin-top: 10px; }
 .note span { font-variant-numeric: tabular-nums; }
 
 .grid { margin-top: 14px; font-family: var(--mono); font-size: 15px; }
