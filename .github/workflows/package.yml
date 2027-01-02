@@ -4,7 +4,7 @@ name: Package
 
 on:
   push:
-    branches: [beta, t3/first-release]
+    branches: [beta]
     paths-ignore: ["docs/**", "*.md"]
   workflow_dispatch:
 
