@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <meta name="robots" content="noindex" />
+    <title>Skill Studio beta: rewritten in Blood</title>
+    <meta name="description" content="Try the next Skill Studio. Turn a skill on, off or only when you ask, for every coding agent or just one. Nothing moves, and every change can be undone." />
+    <link rel="canonical" href="https://beta.useskillstudio.com/" />
+    <link rel="icon" type="image/png" href="/img/favicon.png" />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/openmono-condensedbold.woff2" crossorigin />
+    <link rel="stylesheet" href="/page.css" />
+    <script type="module" src="/js/page.js"></script>
+  </head>
+  <body id="top">
+    <!-- The ragged edge of every stamp. -->
+    <svg width="0" height="0" aria-hidden="true" class="defs">
+      <filter id="ragged" x="-4%" y="-12%" width="108%" height="124%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.09 0.16" numOctaves="2" seed="7" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </svg>
+
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="bar">
+      <header class="wrap head">
+        <a class="logo" href="#top">
+          <img src="/img/mascot.webp" alt="" width="32" height="32" />
+          <span>Skill Studio</span>
+          <b class="stamp small">Beta</b>
+        </a>
+        <nav aria-label="Main navigation">
+          <a class="wide" href="#switches">What’s new</a>
+          <a class="wide" href="#install">Before you install</a>
+          <a class="wide" href="https://useskillstudio.com">Current version</a>
+          <a class="icon" href="https://github.com/sergical/skill-studio-blood" aria-label="Source code on GitHub">
+            <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z" /></svg>
+          </a>
+        </nav>
+      </header>
+    </div>
+
+    <main id="main">
+      <div class="hero">
+        <canvas class="dither" data-dither aria-hidden="true"></canvas>
+        <canvas class="pile" aria-hidden="true"></canvas>
+        <div class="copy">
+          <h1>Fix your skill issues.</h1>
+          <p>
+            The next Skill Studio, rewritten in
+            <a class="stamp" href="https://blood-lang.org"><svg viewBox="0 0 10 13" width="9" height="12" aria-hidden="true"><path fill="currentColor" d="M5 0C6.6 3 10 5.400 10 8.400A4.700 4.600 0 0 1 5 13 4.700 4.600 0 0 1 0 8.400C0 5.400 3.400 3 5 0Z" /></svg>Blood</a>.
+            Turn a skill off and it stays where it is. Your agents just stop using it.
+          </p>
+          <a class="get" href="https://github.com/sergical/skill-studio/releases/download/v0.6.0-rc.1/Skill-Studio.dmg">
+            <span>Download the beta</span>
+            <i aria-hidden="true"><svg viewBox="0 0 16 16" width="17" height="17"><path d="M8 2.500v8M4.500 7.500 8 11l3.500-3.500M3 13.500h10" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round" /></svg></i>
+          </a>
+          <small>v0.6.0-rc.1 · 15.8 MB · macOS 15 or later, Apple or Intel</small>
+        </div>
+      </div>
+
+      <section class="wrap" aria-label="A look inside">
+        <div class="frame">
+          <canvas class="dither" data-dither aria-hidden="true"></canvas>
+          <div class="tabs" role="tablist" aria-label="Screens">
+            <button role="tab" id="t-skill" aria-controls="p-skill" aria-selected="true">One skill</button>
+            <button role="tab" id="t-grid" aria-controls="p-grid" aria-selected="false" tabindex="-1">All of them</button>
+            <button role="tab" id="t-home" aria-controls="p-home" aria-selected="false" tabindex="-1">Needs you</button>
+            <button role="tab" id="t-activity" aria-controls="p-activity" aria-selected="false" tabindex="-1">Activity</button>
+            <button role="tab" id="t-term" aria-controls="p-term" aria-selected="false" tabindex="-1">Terminal</button>
+          </div>
+          <div class="screen">
+            <div role="tabpanel" id="p-skill" aria-labelledby="t-skill"><img src="/img/app-skill.webp" width="2000" height="1250" alt="The page of the skill pdf. Each agent has a switch: Automatic, Only when I ask, or Off." /></div>
+            <div role="tabpanel" id="p-grid" aria-labelledby="t-grid" hidden><img loading="lazy" src="/img/app-grid.webp" width="2000" height="1250" alt="A grid of every skill against every agent, with auto, ask or off in each cell." /></div>
+            <div role="tabpanel" id="p-home" aria-labelledby="t-home" hidden><img loading="lazy" src="/img/app-home.webp" width="2000" height="1250" alt="Home: broken and doubled skills with a button to mend them, the most used skills, and each agent’s count." /></div>
+            <div role="tabpanel" id="p-activity" aria-labelledby="t-activity" hidden><img loading="lazy" src="/img/app-activity.webp" width="2000" height="1250" alt="Activity: uses by day for a month, by skill and by repo." /></div>
+            <div role="tabpanel" id="p-term" aria-labelledby="t-term" hidden>
+<pre tabindex="0"><b>$</b> skill-studio set pdf off --agent codex
+pdf is off for Codex. That is your own setting and goes by name: a skill called pdf is off
+in every folder, and stays off when it is installed again. No folder or link moved.
+<s>  …</s>
+Take it back: skill-studio undo
+
+<b>$</b> skill-studio undo
+Took back: set pdf off --agent codex
+<s>  …</s>
+
+<b>$</b> skill-studio fix meeting-notes
+Mended the header of meeting-notes, for pi.
+  ~/.agents/skills/meeting-notes/SKILL.md
+    before: description: Turns a transcript into decisions: who does what, and by when.
+    after:  description: <u>"</u>Turns a transcript into decisions: who does what, and by when.<u>"</u></pre>
+            </div>
+          </div>
+        </div>
+        <p class="caption">The real app, on a made-up set of skills.</p>
+      </section>
+
+      <section class="agents" aria-label="Supported agents">
+        <ul class="wrap">
+          <li><i style="--i: url(/img/claude.svg)"></i>Claude Code</li>
+          <li><i style="--i: url(/img/codex.svg)"></i>Codex</li>
+          <li><i style="--i: url(/img/opencode.svg)"></i>OpenCode</li>
+          <li><i style="--i: url(/img/pi.svg)"></i>pi</li>
+          <li><i style="--i: url(/img/grok.svg)"></i>Grok Build</li>
+        </ul>
+      </section>
+
+      <section class="wrap cols" id="switches">
+        <div>
+          <h2>Three switches</h2>
+          <p><b class="stamp">Auto</b> lets an agent start a skill by itself. <b class="stamp">Ask</b> means only when you ask for it. <b class="stamp">Off</b> means never.</p>
+          <p>For every agent, or just one. Parking is gone, and no folder moves.</p>
+        </div>
+        <div>
+          <p class="hint">Try it. Press a name to change it everywhere, or one cell for one agent.</p>
+          <div class="grid" role="group" aria-label="Example skills">
+            <div class="row top" aria-hidden="true"><span></span><span>Claude Code</span><span>Codex</span><span>OpenCode</span></div>
+          </div>
+          <div class="line"><code aria-live="polite"><b>$</b> <span id="said">skill-studio set slides off</span></code><button id="undo" type="button">undo</button></div>
+        </div>
+      </section>
+
+      <section class="wrap cols" id="smaller">
+        <div>
+          <h2>A lot less app</h2>
+          <p><b class="stamp">5× less</b> memory to list 202 skills.</p>
+          <p>One download now runs on both Apple and Intel Macs.</p>
+        </div>
+        <div>
+          <div class="bars">
+            <div class="measure labels"><span></span><p><em>Beta</em><span>Current version</span></p><em>Beta</em><span>Current</span></div>
+            <div class="measure" style="--v: 18.8%"><span>Memory</span><div><i></i></div><em>14.7 MB</em><span>78.4 MB</span></div>
+            <div class="measure" style="--v: 55.4%"><span>Size on disk</span><div><i></i></div><em>30.7 MB</em><span>55.5 MB</span></div>
+            <div class="measure" style="--v: 68.2%"><span>Download</span><div><i></i></div><em>15.8 MB</em><span>23.1 MB</span></div>
+          </div>
+          <p class="note">v0.6.0-rc.1 against v0.5.6 for Apple silicon, on an M3 Pro with 202 made-up skills, 2 January 2027. Memory is what the command takes to list them all. It is not faster: both answer in under a tenth of a second, and listing takes the beta a little longer.</p>
+        </div>
+      </section>
+
+      <section class="wrap cols" id="undo-proof">
+        <div>
+          <h2>Safe to stop</h2>
+          <p>Every change to a skill can be undone. So we stopped the beta halfway through its changes, <b class="stamp">6,509 times</b>, and looked at what was left.</p>
+          <p>464,495 checks found nothing lost that undo could not bring back.</p>
+        </div>
+        <div>
+          <canvas class="stops" role="img" aria-label="6,509 dots, one for each time the beta was stopped. None failed."></canvas>
+          <p class="note"><span id="count">6,509</span> stops, 0 failed. Each dot is one of them.</p>
+        </div>
+      </section>
+
+      <section class="wrap cols" id="install">
+        <div>
+          <h2>Before you install</h2>
+          <p>It is a <b class="stamp">test version</b>. It works on your real skills and takes the place of the current app.</p>
+        </div>
+        <ol class="steps">
+          <li><h3>Unpark your skills first</h3><p>Do it in the current app. The beta does not list parked skills. Their files stay where they are.</p></li>
+          <li><h3>Drag it into Applications</h3><p>It replaces Skill Studio 0.5 there, and reads its history.</p></li>
+          <li><h3>Going back takes a minute</h3><p>Install <a href="https://github.com/sergical/skill-studio/releases/tag/v0.5.6">version 0.5.6</a> again. If you connected an agent in the beta, press Reconnect for it in Settings.</p></li>
+          <li>
+            <h3>Only want the command?</h3>
+            <div class="line"><code id="curl">curl -fsSL https://github.com/sergical/skill-studio/releases/download/v0.6.0-rc.1/skill-studio-macos.tar.gz | tar -xz</code><button id="copy" type="button">copy</button></div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="wrap cols" id="questions">
+        <div><h2>Still have questions?</h2></div>
+        <div class="faq">
+          <details><summary>Why rewrite it?</summary><p>The old app moved folders to turn a skill off. That made undo hard, and installers put the folders back. The new one uses each agent’s own setting, so a skill stays off when it is installed again.</p></details>
+          <details><summary>What is Blood?</summary><p>A new programming language from <a href="https://anoma.ly">Anomaly</a>, the people behind OpenCode. All the rules of Skill Studio are written in it. The window is in Swift.</p></details>
+          <details><summary>What leaves my Mac?</summary><p>Nothing about you or your skills. There is no account and no tracking. Searching, installing and looking for updates use the network. Crash reports are off until you switch them on in Settings.</p></details>
+          <details><summary>Can every agent do all three?</summary><p>No. Some agents cannot be told “only when I ask” for themselves alone, and Grok Build cannot be set apart from the others. The app greys out what an agent cannot do and says why.</p></details>
+          <details><summary>My old commands are gone. What now?</summary><p>Type the old one. Where there is a new name, it tells you: <code>park</code> is now <code>set NAME off</code>, and <code>scan</code> is <code>list</code>.</p></details>
+          <details><summary>Something broke. Where do I say so?</summary><p>In the app, choose Help, then Send Feedback. Or <a href="https://github.com/sergical/skill-studio/issues/new">open an issue</a> and say it is the beta.</p></details>
+        </div>
+      </section>
+    </main>
+
+    <div class="finale">
+      <canvas class="dither" data-dither data-least="0.62" aria-hidden="true"></canvas>
+      <section class="wrap close">
+        <img src="/img/mascot.webp" alt="" width="96" height="96" loading="lazy" />
+        <h2 class="big">Fix your skill issues.</h2>
+        <p>Free and open source. Written in Blood.</p>
+        <a class="get" href="https://github.com/sergical/skill-studio/releases/download/v0.6.0-rc.1/Skill-Studio.dmg">
+          <span>Download the beta</span>
+          <i aria-hidden="true"><svg viewBox="0 0 16 16" width="17" height="17"><path d="M8 2.500v8M4.500 7.500 8 11l3.500-3.500M3 13.500h10" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round" /></svg></i>
+        </a>
+      </section>
+      <footer class="wrap">
+        <a class="logo" href="#top"><img src="/img/mascot.webp" alt="" width="28" height="28" /><span>Skill Studio</span></a>
+        <nav aria-label="Footer navigation">
+          <a href="https://github.com/sergical/skill-studio/releases/tag/v0.6.0-rc.1">Release notes</a>
+          <a href="https://useskillstudio.com">Current version</a>
+        </nav>
+      </footer>
+      <div class="word" aria-hidden="true"></div>
+    </div>
+  </body>
+</html>

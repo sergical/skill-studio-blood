@@ -5,7 +5,7 @@ name: Package
 on:
   push:
     branches: [beta]
-    paths-ignore: ["docs/**", "*.md"]
+    paths-ignore: ["docs/**", "site/**", "*.md"]
   workflow_dispatch:
 
 permissions:
