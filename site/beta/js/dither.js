@@ -19,6 +19,12 @@ void main() {
   gl_FragColor = vec4(color * on, on);
 }`;
 
+/** Tells `then` whether any of `element` shows below the bar that stays at the top. */
+export function watch(element, then) {
+  const top = document.querySelector(".bar").offsetHeight;
+  new IntersectionObserver((entries) => then(entries.at(-1).isIntersecting), { rootMargin: `-${top}px 0px 0px` }).observe(element);
+}
+
 export function dither(canvas, still) {
   const gl = canvas.getContext("webgl", { alpha: true, antialias: false });
   if (!gl) return;
@@ -62,10 +68,10 @@ export function dither(canvas, still) {
     last = now;
     draw();
   };
-  new IntersectionObserver((entries) => {
+  watch(canvas, (shows) => {
     cancelAnimationFrame(frame);
-    if (entries.at(-1).isIntersecting) frame = requestAnimationFrame(tick);
-  }).observe(canvas);
+    if (shows) frame = requestAnimationFrame(tick);
+  });
 }
 
 /** A strip of red dots to fill a bar with. */

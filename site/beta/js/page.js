@@ -1,4 +1,4 @@
-import { dither, dots } from "./dither.js";
+import { dither, dots, watch } from "./dither.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = (at, from = document) => from.querySelector(at);
@@ -13,9 +13,13 @@ function show(tab) {
     const on = each === tab;
     each.setAttribute("aria-selected", on);
     each.tabIndex = on ? 0 : -1;
-    document.getElementById(each.getAttribute("aria-controls")).hidden = !on;
+    const panel = document.getElementById(each.getAttribute("aria-controls"));
+    panel.hidden = !on;
+    // On a phone a picture is wider than its frame: begin where the screen's own part is.
+    if (on) panel.scrollLeft = (panel.scrollWidth - panel.clientWidth) * (panel.dataset.from ?? 0);
   }
 }
+addEventListener("load", () => show(tabs[0]));
 tabs.forEach((tab, at) => {
   tab.onclick = () => show(tab);
   tab.onkeydown = (event) => {
@@ -32,6 +36,8 @@ tabs.forEach((tab, at) => {
 const AGENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["opencode", "OpenCode"]];
 const NEXT = { auto: "ask", ask: "off", off: "auto" };
 const skills = { "code-review": ["auto", "ask", "auto"], pdf: ["auto", "auto", "auto"], slides: ["off", "off", "off"], "commit-message": ["auto", "auto", "auto"], "sql-helper": ["ask", "ask", "ask"] };
+// What was last chosen for all agents. Claude Code has no Auto of its own: it has it only when all do.
+const forAll = { "code-review": "auto", pdf: "auto", slides: "off", "commit-message": "auto", "sql-helper": "ask" };
 const past = [];
 const grid = $(".grid");
 const said = $("#said");
@@ -45,7 +51,7 @@ const button = (press) => {
   return made;
 };
 function change(skill, to, words) {
-  past.push([skill, skills[skill]]);
+  past.push([skill, skills[skill], forAll[skill]]);
   skills[skill] = to;
   said.textContent = `skill-studio ${words}`;
   draw();
@@ -73,11 +79,14 @@ for (const skill of Object.keys(skills)) {
       const wants = skills[skill];
       const to = wants.every((want) => want === wants[0]) ? NEXT[wants[0]] : "auto";
       change(skill, [to, to, to], `set ${skill} ${to}`);
+      forAll[skill] = to;
     }),
     ...AGENTS.map(([id], at) =>
       button(() => {
-        const to = NEXT[skills[skill][at]];
-        change(skill, skills[skill].with(at, to), `set ${skill} ${to} --agent ${id}`);
+        let to = NEXT[skills[skill][at]];
+        const cannot = id === "claude" && to === "auto" && forAll[skill] !== "auto";
+        if (cannot) to = "ask";
+        change(skill, skills[skill].with(at, to), `set ${skill} ${to} --agent ${id}${cannot ? "  # no Auto for it alone" : ""}`);
       }),
     ),
   ];
@@ -85,8 +94,8 @@ for (const skill of Object.keys(skills)) {
   grid.append(row);
 }
 undo.onclick = () => {
-  const [skill, wants] = past.pop();
-  skills[skill] = wants;
+  const [skill, wants, all] = past.pop();
+  [skills[skill], forAll[skill]] = [wants, all];
   said.textContent = "skill-studio undo";
   draw();
 };
@@ -148,8 +157,11 @@ if (!still) {
   count.textContent = "0";
   seen(stops, () => {
     const from = performance.now();
+    let shows = true;
+    watch(stops, (now) => (shows = now));
     (function step(now) {
-      const t = Math.min(1, Math.max(0, now - from) / 1600);
+      // Out of view they are all lit at once.
+      const t = shows ? Math.min(1, Math.max(0, now - from) / 1600) : 1;
       lit = Math.round(STOPS * (1 - (1 - t) ** 3));
       count.textContent = lit.toLocaleString("en-US");
       plot();

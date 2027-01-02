@@ -1,3 +1,5 @@
+import { watch } from "./dither.js";
+
 // A pile of skills. They fall, then most are struck out in red: off, and still where they were. A press changes one, and they can be thrown.
 // The names are of public skills on skills.sh. What is struck out is chance and says nothing about them.
 const NAMES = `frontend-design code-review commit skill-creator pdf release-notes changelog playwright api-docs seo-audit docx pptx xlsx mcp-builder web-design-guidelines
@@ -163,7 +165,7 @@ export async function pile(canvas, copy, still) {
     const chip = find(point);
     if (!chip) return;
     held = { chip, x: event.clientX, y: event.clientY };
-    if (still || event.pointerType === "touch") return;
+    if (still) return;
     canvas.setPointerCapture(event.pointerId);
     chip.body.setAwake(true);
     joint = world.createJoint(new MouseJoint({ maxForce: 900 * chip.body.getMass(), frequencyHz: 9, dampingRatio: 0.8, collideConnected: true }, ground, chip.body, point));
@@ -191,14 +193,14 @@ export async function pile(canvas, copy, still) {
   };
   canvas.onpointerup = canvas.onpointercancel = drop;
 
-  new IntersectionObserver((entries) => {
-    inView = entries.at(-1).isIntersecting;
+  watch(canvas, (shows) => {
+    inView = shows;
     if (inView && !still) wake();
     else {
       cancelAnimationFrame(frame);
       frame = 0;
     }
-  }).observe(canvas);
+  });
   let seen = 0;
   new ResizeObserver(() => {
     if (canvas.clientWidth === seen) return;

@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#0a0a0a" />
     <meta name="robots" content="noindex" />
     <title>Skill Studio beta: rewritten in Blood</title>
-    <meta name="description" content="Try the next Skill Studio. Turn a skill on, off or only when you ask, for every coding agent or just one. Nothing moves, and every change can be undone." />
+    <meta name="description" content="Try the next Skill Studio. Turn a skill on, off or only when you ask, for every coding agent or just one. No folder moves, and undo takes it back." />
     <link rel="canonical" href="https://beta.useskillstudio.com/" />
     <link rel="icon" type="image/png" href="/img/favicon.png" />
     <link rel="preload" as="font" type="font/woff2" href="/fonts/openmono-condensedbold.woff2" crossorigin />
@@ -72,26 +72,27 @@
             <button role="tab" id="t-term" aria-controls="p-term" aria-selected="false" tabindex="-1">Terminal</button>
           </div>
           <div class="screen">
-            <div role="tabpanel" id="p-skill" aria-labelledby="t-skill"><img src="/img/app-skill.webp" width="2000" height="1250" alt="The page of the skill pdf. Each agent has a switch: Automatic, Only when I ask, or Off." /></div>
-            <div role="tabpanel" id="p-grid" aria-labelledby="t-grid" hidden><img loading="lazy" src="/img/app-grid.webp" width="2000" height="1250" alt="A grid of every skill against every agent, with auto, ask or off in each cell." /></div>
-            <div role="tabpanel" id="p-home" aria-labelledby="t-home" hidden><img loading="lazy" src="/img/app-home.webp" width="2000" height="1250" alt="Home: broken and doubled skills with a button to mend them, the most used skills, and each agent’s count." /></div>
-            <div role="tabpanel" id="p-activity" aria-labelledby="t-activity" hidden><img loading="lazy" src="/img/app-activity.webp" width="2000" height="1250" alt="Activity: uses by day for a month, by skill and by repo." /></div>
+            <div role="tabpanel" id="p-skill" data-from="1" aria-labelledby="t-skill"><img src="/img/app-skill.webp" width="2000" height="1250" alt="The page of the skill pdf. Each agent has a switch: Automatic, Only when I ask, or Off." /></div>
+            <div role="tabpanel" id="p-grid" data-from=".5" aria-labelledby="t-grid" hidden><img loading="lazy" src="/img/app-grid.webp" width="2000" height="1250" alt="A grid of every skill against every agent, with auto, ask or off in each cell." /></div>
+            <div role="tabpanel" id="p-home" data-from=".5" aria-labelledby="t-home" hidden><img loading="lazy" src="/img/app-home.webp" width="2000" height="1250" alt="Home: broken and doubled skills with a button to mend them, the most used skills, and each agent’s count." /></div>
+            <div role="tabpanel" id="p-activity" data-from="1" aria-labelledby="t-activity" hidden><img loading="lazy" src="/img/app-activity.webp" width="2000" height="1250" alt="Activity: uses by day for a month, by skill and by repo." /></div>
             <div role="tabpanel" id="p-term" aria-labelledby="t-term" hidden>
 <pre tabindex="0"><b>$</b> skill-studio set pdf off --agent codex
 pdf is off for Codex. That is your own setting and goes by name: a skill called pdf is off
 in every folder, and stays off when it is installed again. No folder or link moved.
 <s>  …</s>
-Take it back: skill-studio undo
+Take it back: skill-studio undo 20270102T143121-697
 
-<b>$</b> skill-studio undo
-Took back: set pdf off --agent codex
+<b>$</b> skill-studio undo 20270102T143121-697
+Took back: set pdf off --agent codex (change 20270102T143121-697).
 <s>  …</s>
 
 <b>$</b> skill-studio fix meeting-notes
 Mended the header of meeting-notes, for pi.
   ~/.agents/skills/meeting-notes/SKILL.md
-    before: description: Turns a transcript into decisions: who does what, and by when.
-    after:  description: <u>"</u>Turns a transcript into decisions: who does what, and by when.<u>"</u></pre>
+    line 3 before: description: Turns a transcript into decisions: who does what, and by when.
+    line 3 after:  description: <u>"</u>Turns a transcript into decisions: who does what, and by when.<u>"</u>
+<s>  …</s></pre>
             </div>
           </div>
         </div>
@@ -143,8 +144,9 @@ Mended the header of meeting-notes, for pi.
       <section class="wrap cols" id="undo-proof">
         <div>
           <h2>Safe to stop</h2>
-          <p>Every change to a skill can be undone. So we stopped the beta halfway through its changes, <b class="stamp">6,509 times</b>, and looked at what was left.</p>
+          <p>Undo takes back what you changed. So we stopped the beta halfway through its changes, <b class="stamp">6,509 times</b>, and looked at what was left.</p>
           <p>464,495 checks found nothing lost that undo could not bring back.</p>
+          <p>Of the skills you remove, undo keeps the newest 20. Older ones go to the Trash.</p>
         </div>
         <div>
           <canvas class="stops" role="img" aria-label="6,509 dots, one for each time the beta was stopped. None failed."></canvas>
@@ -171,10 +173,10 @@ Mended the header of meeting-notes, for pi.
       <section class="wrap cols" id="questions">
         <div><h2>Still have questions?</h2></div>
         <div class="faq">
-          <details><summary>Why rewrite it?</summary><p>The old app moved folders to turn a skill off. That made undo hard, and installers put the folders back. The new one uses each agent’s own setting, so a skill stays off when it is installed again.</p></details>
+          <details><summary>Why rewrite it?</summary><p>The old app moved folders to turn a skill off. That made undo hard, and installers put the folders back. The new one uses each agent’s own setting, so a skill stays off when it is installed again. Only the desktop app of Grok Build has no such setting: there, run <code>skill-studio apply</code> after installing a skill again.</p></details>
           <details><summary>What is Blood?</summary><p>A new programming language from <a href="https://anoma.ly">Anomaly</a>, the people behind OpenCode. All the rules of Skill Studio are written in it. The window is in Swift.</p></details>
           <details><summary>What leaves my Mac?</summary><p>Nothing about you or your skills. There is no account and no tracking. Searching, installing and looking for updates use the network. Crash reports are off until you switch them on in Settings.</p></details>
-          <details><summary>Can every agent do all three?</summary><p>No. Some agents cannot be told “only when I ask” for themselves alone, and Grok Build cannot be set apart from the others. The app greys out what an agent cannot do and says why.</p></details>
+          <details><summary>Can every agent do all three?</summary><p>All of them together, yes. One alone, not always: pi and Grok Build have no “only when I ask” of their own, and Grok Build can be off alone only if you do not have its desktop app. The app greys out what an agent cannot do and says why. In OpenCode, a skill set to Ask can still be started by another skill that names it.</p></details>
           <details><summary>My old commands are gone. What now?</summary><p>Type the old one. Where there is a new name, it tells you: <code>park</code> is now <code>set NAME off</code>, and <code>scan</code> is <code>list</code>.</p></details>
           <details><summary>Something broke. Where do I say so?</summary><p>In the app, choose Help, then Send Feedback. Or <a href="https://github.com/sergical/skill-studio/issues/new">open an issue</a> and say it is the beta.</p></details>
         </div>
