@@ -89,7 +89,7 @@ If the Apple team changes at the same time, no app can update itself any more: e
 
 ## A version for trying
 
-`v0.6.0-rc.1` and the like need none of the steps above but 3: they are a pre-release on GitHub alone, not on npm, and no app and no
+`v0.6.0-rc.1` and the like need none of the steps above but 3, and the secret `SENTRY_AUTH_TOKEN`, there since November 2026, with which the names for crash reports go to Sentry: they are a pre-release on GitHub alone, not on npm, and no app and no
 link offers them. They have no lists for the updaters. In sergical/skill-studio,
 [release-trial.yml](https://github.com/sergical/skill-studio/blob/main/.github/workflows/release-trial.yml) builds one from a commit of this repo:
 

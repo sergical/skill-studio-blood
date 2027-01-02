@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Sends where the app or its program crashed, if the person has switched that on. macOS writes a report of each crash on this Mac,
@@ -7,8 +8,8 @@ final class CrashReports {
     private let address: URL?
     private let folder: URL
     private let kept: UserDefaults
-    /// Only what crashed after the switch was turned on is sent, and each crash once.
-    private static let since = "sendsCrashesSince"
+    /// When the switch was turned on, and the time of the last crash that was sent. Only what crashed after both is sent.
+    private static let since = "sendsCrashesSince", sent = "lastCrashSent"
 
     init(address: URL? = Bundle.main.object(forInfoDictionaryKey: "CrashReportAddress").flatMap { ($0 as? String).flatMap(URL.init) },
          folder: URL = URL.libraryDirectory.appending(path: "Logs/DiagnosticReports"), kept: UserDefaults = .standard) {
@@ -21,28 +22,31 @@ final class CrashReports {
         set { if newValue != isOn { kept.set(newValue ? Date.now : nil, forKey: Self.since) } }
     }
 
-    /// Sends what is new. What did not arrive is tried again at the next start.
+    /// Sends what is new, the oldest first. What did not arrive is tried again at the next start.
     func send() async {
         guard let address, let since = kept.object(forKey: Self.since) as? Date else { return }
         let folder = folder
-        let new = await Task.detached { Self.reports(in: folder, after: since) }.value
-        for (written, crash) in new.suffix(5) {
-            guard isOn, await Self.send(crash, to: address) else { return }
-            kept.set(written, forKey: Self.since)
+        let after = max(since, kept.object(forKey: Self.sent) as? Date ?? since)
+        let new = await Task.detached { Self.reports(in: folder, after: after) }.value
+        for crash in new.prefix(5) {
+            // The same yes still has to hold: not switched off since, and not off and on again.
+            guard kept.object(forKey: Self.since) as? Date == since, await Self.send(crash, to: address) else { return }
+            kept.set(crash.time, forKey: Self.sent)
         }
     }
 
     /// The reports of this app and of the program inside it, the oldest first.
-    nonisolated static func reports(in folder: URL, after since: Date) -> [(Date, Crash)] {
+    nonisolated static func reports(in folder: URL, after since: Date) -> [Crash] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        return files.compactMap { file -> (Date, Crash)? in
+        return files.compactMap { file -> Crash? in
             guard file.pathExtension == "ips", file.lastPathComponent.lowercased().hasPrefix("skill"),
                   let written = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, written > since,
-                  let text = try? Data(contentsOf: file), let crash = Crash(text) else { return nil }
-            return (written, crash)
-        }.sorted { $0.0 < $1.0 }
+                  let text = try? Data(contentsOf: file), let crash = Crash(text), crash.time > since else { return nil }
+            return crash
+        }.sorted { $0.time < $1.time }
     }
 
+    /// Whether that crash is done with: it arrived, or Sentry does not want it and would not tomorrow.
     nonisolated private static func send(_ crash: Crash, to address: URL) async -> Bool {
         guard let key = address.user(), let host = address.host(), let scheme = address.scheme, let event = try? JSONEncoder().encode(crash.event) else { return false }
         let port = address.port.map { ":\($0)" } ?? ""
@@ -55,7 +59,7 @@ final class CrashReports {
         let session = URLSession(configuration: .ephemeral, delegate: Straight(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         guard let (_, answer) = try? await session.data(for: request) else { return false }
-        return (answer as? HTTPURLResponse).map { 200..<300 ~= $0.statusCode } ?? false
+        return (answer as? HTTPURLResponse).map { 200..<300 ~= $0.statusCode || [400, 413].contains($0.statusCode) } ?? false
     }
 
     /// Follows no redirect: the page of a hotel's network that asks to sign in would look like an answer.
@@ -96,9 +100,9 @@ nonisolated struct Crash {
     }
 
     var event: Event
+    var time: Date
 
     /// The parts of macOS's report that are read, and no others.
-    private struct Head: Decodable { var timestamp: String }
     private struct Report: Decodable {
         struct Fault: Decodable { var type: String; var signal: String? }
         struct System: Decodable { var train: String }
@@ -106,7 +110,8 @@ nonisolated struct Crash {
         struct Frame: Decodable { var imageOffset: UInt64; var imageIndex: Int; var symbol: String? }
         struct Thread: Decodable { var frames: [Frame] }
         struct Image: Decodable { var base: UInt64; var size: UInt64?; var uuid: String; var path, name, arch: String? }
-        var procPath: String
+        var procPath, captureTime, incident: String
+        var codeSigningTeamID: String?
         var cpuType: String
         var osVersion: System
         var bundleInfo: Bundle?
@@ -117,14 +122,16 @@ nonisolated struct Crash {
         var usedImages: [Image]
     }
 
-    /// Nothing for a report of another program, as the earlier app and a command from npm are, or one that cannot be read.
+    /// Nothing for a report of another program, as the earlier app, a command from npm and a build of one's own are, or one that cannot be read.
     init?(_ text: Data, version: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) {
-        guard let line = text.firstIndex(of: 10), let head = try? JSONDecoder().decode(Head.self, from: text[..<line]),
+        guard let line = text.firstIndex(of: 10),
               let report = try? JSONDecoder().decode(Report.self, from: text[text.index(after: line)...]) else { return nil }
         let isWindow = report.procPath.hasSuffix(".app/Contents/MacOS/SkillStudio")
-        guard isWindow || report.procPath.hasSuffix(".app/Contents/Helpers/skill-studio") else { return nil }
-        let time = DateFormatter()
-        (time.locale, time.dateFormat) = (Locale(identifier: "en_US_POSIX"), "yyyy-MM-dd HH:mm:ss.SS Z")
+        guard isWindow || report.procPath.hasSuffix(".app/Contents/Helpers/skill-studio"), report.codeSigningTeamID?.isEmpty == false else { return nil }
+        let format = DateFormatter()
+        (format.locale, format.dateFormat) = (Locale(identifier: "en_US_POSIX"), "yyyy-MM-dd HH:mm:ss.SSSS Z")
+        guard let time = format.date(from: report.captureTime) else { return nil }
+        self.time = time
 
         func hex(_ number: UInt64) -> String { "0x" + String(number, radix: 16) }
         // The last call comes first there, and last at Sentry.
@@ -134,12 +141,17 @@ nonisolated struct Crash {
             guard report.usedImages.indices.contains(frame.imageIndex) else { return nil }
             let image = report.usedImages[frame.imageIndex]
             let isOurs = image.path == report.procPath
+            // The name of what another program put into ours would tell what else is on this Mac.
+            guard isOurs || ["/System/", "/usr/lib/"].contains(where: { image.path?.hasPrefix($0) == true }) else {
+                return .init(instruction_addr: "0x0", image_addr: "0x0", package: "other", in_app: false)
+            }
             if !used.contains(frame.imageIndex) { used.append(frame.imageIndex) }
             return .init(instruction_addr: hex(image.base &+ frame.imageOffset), image_addr: hex(image.base), package: image.name ?? "", function: isOurs ? nil : frame.symbol, in_app: isOurs)
         }
         let release = (isWindow ? report.bundleInfo?.CFBundleShortVersionString : nil) ?? version
         event = Event(
-            event_id: UUID().uuidString.replacing("-", with: "").lowercased(), timestamp: (time.date(from: head.timestamp) ?? .now).timeIntervalSince1970,
+            // The same each time it is sent, so that Sentry counts it once if an answer got lost.
+            event_id: SHA256.hash(data: Data(report.incident.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined(), timestamp: time.timeIntervalSince1970,
             release: release.map { "skill-studio-mac@\($0)" }, environment: release?.contains("-rc.") == true ? "trial" : "production", tags: ["program": isWindow ? "window" : "command"],
             contexts: .init(os: .init(version: report.osVersion.train.replacing("macOS ", with: "")), device: .init(arch: report.cpuType)),
             exception: .init(values: [.init(type: report.exception.type, value: report.exception.signal ?? "", stacktrace: .init(frames: frames))]),

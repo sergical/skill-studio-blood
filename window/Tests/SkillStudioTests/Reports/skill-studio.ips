@@ -34,7 +34,7 @@
  "responsiblePid": 1,
  "responsibleProc": "SECRET-responsibleProc",
  "codeSigningID": "SECRET-codeSigningID",
- "codeSigningTeamID": "",
+ "codeSigningTeamID": "SECRET-team",
  "codeSigningFlags": 570503953,
  "codeSigningValidationCategory": 10,
  "codeSigningTrustLevel": 4294967295,

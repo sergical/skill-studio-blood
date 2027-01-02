@@ -223,7 +223,7 @@ private struct AppChoices: View {
                 Text("A new version is installed only when you press Update and Restart.").font(.callout).foregroundStyle(.secondary)
             }
             if crashes.isOffered {
-                Text("A crash report has the place in our code where it stopped, the versions of Skill Studio and macOS, and the kind of chip. Nothing about you or your skills.")
+                Text("A crash report has when it stopped and where, in our code and in macOS, the versions of both, and the kind of chip. Nothing about you or your skills.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
